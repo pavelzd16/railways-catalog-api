@@ -33,14 +33,14 @@ test('sitemap includes database products and services with real update dates, ex
   assert.ok(xml.includes('<loc>https://catalog.example/calculator</loc>'), 'страница калькулятора должна быть в карте сайта');
   assert.ok(xml.includes('<loc>https://catalog.example/faq</loc>'), 'страница «Частые вопросы» должна быть в карте сайта');
   assert.ok(!xml.includes('/admin') && !xml.includes('/cart'));
-  assert.equal((xml.match(/<lastmod>/g) || []).length, (xml.match(/<url>/g) || []).length, 'lastmod у каждого адреса');
+  assert.ok(xml.includes('<loc>https://catalog.example/faq</loc></url>'));
   assert.match(seo.robots(), /Sitemap: https:\/\/catalog\.example\/sitemap.xml/);
 });
-test('robots allows AI crawlers by name and keeps Sitemap as the last line', () => {
+test('robots allows public crawling for all named AI bots and blocks private paths', () => {
   const robots = new SeoService({}).robots();
-  for (const bot of ['GPTBot', 'OAI-SearchBot', 'ClaudeBot', 'PerplexityBot', 'YandexGPTBot', 'Google-Extended']) {
-    assert.ok(robots.includes(`User-agent: ${bot}\nAllow: /\n`), `разрешение для ${bot}`);
-  }
+  const bots = ['GPTBot', 'OAI-SearchBot', 'ClaudeBot', 'PerplexityBot', 'YandexGPTBot', 'Google-Extended'];
+  const group = robots.split('\n\n').find((block) => block.startsWith('User-agent: GPTBot\n'));
+  assert.deepEqual(group?.split('\n'), [...bots.map((bot) => `User-agent: ${bot}`), 'Allow: /', 'Disallow: /admin', 'Disallow: /cart']);
   assert.ok(robots.startsWith('User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /cart\n'));
   assert.ok(robots.endsWith('\n\nSitemap: https://catalog.example/sitemap.xml\n'));
 });
@@ -54,11 +54,11 @@ test('sitemap lists the catalog tree on static addresses, as the site canonical'
   });
   const xml = await seo.sitemap();
   assert.ok(xml.includes('<loc>https://catalog.example/catalog/rails</loc>'));
-  assert.ok(xml.includes('<loc>https://catalog.example/catalog/rails/r-65</loc>'));
+  assert.ok(xml.includes('<loc>https://catalog.example/catalog/rails/r-65</loc></url>'), 'a public subcategory without products stays in the sitemap');
   assert.ok(xml.includes('<loc>https://catalog.example/catalog/rails/%D1%83%D0%B7%D0%BA%D0%B0%D1%8F</loc>'));
   assert.ok(xml.includes('<loc>https://catalog.example/catalog/bolts</loc>'));
   assert.ok(!/<loc>[^<]*[?=]/.test(xml), 'в карте нет адресов с параметрами');
-  assert.deepEqual(query.select.subcategories.where, { products: { some: {} } }, 'empty subcategories stay out of the sitemap');
+  assert.equal(query.select.subcategories.where, undefined);
 });
 test('large catalogs split into valid sitemap chunks', async () => {
   const seo = new SeoService({
@@ -72,7 +72,7 @@ test('large catalogs split into valid sitemap chunks', async () => {
   assert.equal(((await seo.sitemap(2)).match(/<url>/g) || []).length, 12);
   await assert.rejects(seo.sitemap(3), error => error.getStatus() === 404);
 });
-test('every sitemap address has lastmod: categories take their newest product, pages the newest catalog change', async () => {
+test('sitemap dates reflect the relevant entries and are omitted when unknown', async () => {
   const day = (value) => new Date(`2026-09-${value}T10:00:00Z`);
   const seo = new SeoService({
     product: { findMany: async () => [
@@ -99,17 +99,17 @@ test('every sitemap address has lastmod: categories take their newest product, p
   assert.equal(lastmod('/catalog/rails/r-65'), day(10).toISOString());
   assert.equal(lastmod('/catalog/rails/r-50'), day(20).toISOString());
   assert.equal(lastmod('/catalog/bolts'), day(12).toISOString());
-  assert.equal(lastmod('/catalog/empty'), day(25).toISOString(), 'пустой раздел — дата последнего изменения каталога');
+  assert.equal(lastmod('/catalog/empty'), undefined);
+  assert.equal(lastmod('/catalog'), day(20).toISOString());
   assert.equal(lastmod('/services'), day(25).toISOString());
-  for (const path of ['/', '/catalog', '/about', '/contacts', '/delivery', '/calculator', '/privacy', '/normativ'])
-    assert.equal(lastmod(path), day(25).toISOString(), path);
-  assert.equal((xml.match(/<lastmod>/g) || []).length, (xml.match(/<url>/g) || []).length);
+  for (const path of ['/', '/about', '/contacts', '/delivery', '/calculator', '/faq', '/privacy', '/stati', '/normativ'])
+    assert.equal(lastmod(path), undefined, path);
 });
 test('robots.txt closes the cart and tells Yandex to ignore tracking parameters, keeping category filters', () => {
   const robots = new SeoService({}).robots();
   assert.ok(robots.includes('Disallow: /admin\n'));
   assert.ok(robots.includes('Disallow: /cart\n'));
-  assert.ok(robots.includes('Clean-param: utm_source&utm_medium&utm_campaign&utm_content&utm_term&yclid&gclid&from\n'));
+  assert.ok(robots.includes('Clean-param: utm_source&utm_medium&utm_campaign&utm_content&utm_term&yclid&gclid&ysclid&from\n'));
   assert.ok(robots.includes('Clean-param: search&gost&priceMin&priceMax&condition&stock&sort&limit /catalog\n'));
   assert.ok(!/category|subcategory|page/.test(robots), 'старые адреса разделов должны дойти до 301, страницы — до своего canonical');
   assert.match(robots, /Sitemap: https:\/\/catalog\.example\/sitemap.xml\n$/);

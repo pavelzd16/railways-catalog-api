@@ -68,19 +68,17 @@ export class SeoService {
         this.prisma.category.findMany({
           select: {
             slug: true,
-            // Пустая подкатегория — страница без товаров, в карту её не отдаём.
+            // Как и в публичном дереве каталога, подкатегории доступны даже без товаров.
             subcategories: {
               select: { slug: true },
-              where: { products: { some: {} } },
               orderBy: { name: 'asc' },
             },
           },
           orderBy: { id: 'asc' },
         }),
       ]);
-    // Своей даты изменения у разделов и категорий в базе нет: берём самый свежий товар внутри —
-    // список на странице меняется вместе с ним. Страницам без своей даты (главная, «О компании»,
-    // пустой раздел) ставим дату последнего изменения каталога.
+    // Для списков используем дату последнего обновления их записей.
+    // Для статических страниц и пустых списков дата изменения неизвестна.
     const categoryUpdatedAt = new Map<string, Date>();
     const subcategoryUpdatedAt = new Map<string, Date>();
     for (const product of products) {
@@ -92,33 +90,28 @@ export class SeoService {
           product.updatedAt,
         );
     }
-    const siteUpdatedAt = newest([...products, ...services]);
-    const servicesUpdatedAt = newest(services) ?? siteUpdatedAt;
-    // Раздел «Статьи» меняется вместе с самой свежей статьёй; без статей — дата каталога.
-    const articlesUpdatedAt = newest(articles) ?? siteUpdatedAt;
-    // «ГОСТы и нормативы» — так же, по самому свежему документу.
-    const normativUpdatedAt = newest(normDocuments) ?? siteUpdatedAt;
     const sectionUpdatedAt: Record<string, Date | undefined> = {
-      '/services': servicesUpdatedAt,
-      '/stati': articlesUpdatedAt,
-      '/normativ': normativUpdatedAt,
+      '/catalog': newest(products),
+      '/services': newest(services),
+      '/stati': newest(articles),
+      '/normativ': newest(normDocuments),
     };
     const entries: Entry[] = [
       ...PUBLIC_PATHS.map((path) => ({
         path,
-        updatedAt: sectionUpdatedAt[path] ?? siteUpdatedAt,
+        updatedAt: sectionUpdatedAt[path],
       })),
       // Дерево каталога в ЧПУ, как canonical сайта. Старые /catalog?category=… сайт переводит сюда 301 — в карту их не отдаём.
       ...categories.flatMap((category) => [
         {
           path: catalogPath(category.slug),
-          updatedAt: categoryUpdatedAt.get(category.slug) ?? siteUpdatedAt,
+          updatedAt: categoryUpdatedAt.get(category.slug),
         },
         ...category.subcategories.map((subcategory) => {
           const path = catalogPath(category.slug, subcategory.slug);
           return {
             path,
-            updatedAt: subcategoryUpdatedAt.get(path) ?? siteUpdatedAt,
+            updatedAt: subcategoryUpdatedAt.get(path),
           };
         }),
       ]),
@@ -178,8 +171,9 @@ export class SeoService {
   // Clean-param понимает Яндекс: адреса с метками рекламы и с поиском/фильтрами/сортировкой каталога склеиваются
   // с чистыми (на сайте у таких вариантов noindex и canonical на раздел). page не добавлять — у страниц свой canonical;
   // category и subcategory тоже — старые /catalog?category=… Яндекс должен пройти и увидеть 301 на ЧПУ.
-  // ИИ-роботам (ChatGPT, Perplexity, Claude, YandexGPT, Gemini) индексация разрешена явно, отдельной группой каждому.
+  // Именованная группа ИИ-роботов получает те же ограничения обхода, что и общая.
   robots(): string {
+    const crawlRules = ['Allow: /', 'Disallow: /admin', 'Disallow: /cart'];
     const aiBots = [
       'GPTBot',
       'OAI-SearchBot',
@@ -190,13 +184,13 @@ export class SeoService {
     ];
     return [
       'User-agent: *',
-      'Allow: /',
-      'Disallow: /admin',
-      'Disallow: /cart',
-      'Clean-param: utm_source&utm_medium&utm_campaign&utm_content&utm_term&yclid&gclid&from',
+      ...crawlRules,
+      'Clean-param: utm_source&utm_medium&utm_campaign&utm_content&utm_term&yclid&gclid&ysclid&from',
       'Clean-param: search&gost&priceMin&priceMax&condition&stock&sort&limit /catalog',
       '',
-      ...aiBots.flatMap((bot) => [`User-agent: ${bot}`, 'Allow: /', '']),
+      ...aiBots.map((bot) => `User-agent: ${bot}`),
+      ...crawlRules,
+      '',
       `Sitemap: ${this.origin}/sitemap.xml`,
       '',
     ].join('\n');
