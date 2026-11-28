@@ -11,7 +11,6 @@ import type { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
 import { ChatEvents } from './chat.events';
 import type { ChatActor } from './chat.service';
-import type { IncomingMessage } from 'node:http';
 
 const originLogger = new Logger('ChatGateway:Origin');
 
