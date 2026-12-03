@@ -47,6 +47,12 @@ const mapSpecToRdo = (s: ProductSpec) => ({
   label: s.label,
 });
 
+const productRelations = {
+  category: true,
+  subcategory: true,
+  specs: true,
+} as const;
+
 @Injectable()
 export class ProductService {
   constructor(
@@ -120,8 +126,17 @@ export class ProductService {
 
   private buildOrderBy(
     sort?: ProductSort,
-  ): Prisma.ProductOrderByWithRelationInput {
+  ):
+    | Prisma.ProductOrderByWithRelationInput
+    | Prisma.ProductOrderByWithRelationInput[] {
     switch (sort) {
+      case 'category':
+        return [
+          { category: { position: 'asc' } },
+          { category: { name: 'asc' } },
+          { title: 'asc' },
+          { id: 'asc' },
+        ];
       case 'price-asc':
         return { price: 'asc' };
       case 'price-desc':
@@ -223,23 +238,63 @@ export class ProductService {
     return where;
   }
 
+  private findInCategoryOrder(
+    query: FindProductsDto,
+    where: Prisma.ProductWhereInput,
+    categoryIds: string[],
+  ) {
+    const ranks = new Map(categoryIds.map((id, rank) => [id, rank]));
+    const rank = (categoryId: string) =>
+      ranks.get(categoryId) ?? categoryIds.length;
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        // Загружаем карточки и характеристики только для выбранной страницы.
+        const keys = await tx.product.findMany({
+          where,
+          select: { id: true, categoryId: true },
+          orderBy: this.buildOrderBy('category'),
+        });
+        keys.sort((a, b) => rank(a.categoryId) - rank(b.categoryId));
+        const ids = keys
+          .slice(query.skip, query.skip + query.take)
+          .map(({ id }) => id);
+        const items = ids.length
+          ? await tx.product.findMany({
+              where: { id: { in: ids } },
+              include: productRelations,
+            })
+          : [];
+        const byId = new Map(items.map((item) => [item.id, item]));
+        const ordered = ids.map((id) => byId.get(id)!);
+        return [ordered, keys.length] as const;
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
   async findAll(
     query: FindProductsDto,
     attributes: Record<string, string> = {},
   ): Promise<ProductsRdo> {
     const where = this.buildWhere(query, attributes);
-    const orderBy = this.buildOrderBy(query.sort);
-
-    const [products, total] = await Promise.all([
-      this.prisma.product.findMany({
-        where,
-        include: { category: true, subcategory: true, specs: true },
-        skip: query.skip,
-        take: query.take,
-        orderBy,
-      }),
-      this.prisma.product.count({ where }),
-    ]);
+    const [products, total] =
+      query.sort === 'category' && query.categoryOrder
+        ? await this.findInCategoryOrder(
+            query,
+            where,
+            query.categoryOrder.split(','),
+          )
+        : await Promise.all([
+            this.prisma.product.findMany({
+              where,
+              include: productRelations,
+              skip: query.skip,
+              take: query.take,
+              orderBy: this.buildOrderBy(query.sort),
+            }),
+            this.prisma.product.count({ where }),
+          ]);
 
     const mapped = products.map((p) => this.mapProductToDto(p));
 

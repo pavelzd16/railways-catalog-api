@@ -1,9 +1,17 @@
-import { IsOptional, IsString, IsIn, IsNumber, Min } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsIn,
+  IsNumber,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { PaginationDto } from 'utils/dto/pagination.dto';
 
 export const PRODUCT_SORT_VALUES = [
   'name',
+  'category',
   'price-asc',
   'price-desc',
   'popular',
@@ -50,6 +58,11 @@ export class FindProductsDto extends PaginationDto {
   @IsOptional()
   @IsIn(PRODUCT_SORT_VALUES)
   sort?: ProductSort;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  categoryOrder?: string;
 
   @IsOptional()
   @IsIn(PRODUCT_CONDITION_VALUES)

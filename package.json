@@ -98,6 +98,9 @@
   "overrides": {
     "multer": "$multer",
     "deepmerge-ts": "^8.0.2",
+    "engine.io-client": {
+      "ws": "^8.23.0"
+    },
     "mysql2": "^3.24.4",
     "@prisma/config": {
       "effect": "3.22.1"
