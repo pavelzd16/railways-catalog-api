@@ -15,7 +15,8 @@ WORKDIR /app
 
 # npm нужен для миграций Prisma и запуска приложения.
 # В npm 10.9.9 остаётся cross-spawn 7.0.6 с CVE-2026-137199.
-RUN npm install -g npm@11.17.0 && npm cache clean --force
+# Архив фиксированной версии загружается без запроса метаданных всех версий npm.
+RUN npm install -g https://registry.npmjs.org/npm/-/npm-11.17.0.tgz && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
