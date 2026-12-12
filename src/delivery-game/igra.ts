@@ -1,4 +1,4 @@
-// Версия 2. Симуляция и команды синхронны с railways-catalog-api/src/delivery-game/igra.ts.
+// Симуляция и команды синхронны с railways-catalog-api/src/delivery-game/igra.ts.
 // «Рейс 1500». Фиксированный шаг и воспроизводимый маршрут, независимые от canvas и частоты экрана.
 export const DNI = [
   'Понедельник',
@@ -14,6 +14,10 @@ export const NEDELYA = SUTKI * DNI.length;
 // Скорость прокрутки и интервалы между препятствиями заданы в игровых единицах.
 export const KM_NA_EDINICU = 7;
 export const HZ = 60;
+export const VERSIYA = 3;
+export const RAZGON = 40;
+export const KOFE = 30;
+export const SCHIT_KOFE = 10;
 export const KOMANDY = ['levo', 'pravo', 'gaz', 'tormoz', 'pryzhok'] as const;
 export type Komanda = (typeof KOMANDY)[number];
 export const PREGRADY = [
@@ -87,7 +91,7 @@ export function novayaIgra(seed: number) {
     plan: trassa(seed),
     kadr: 0,
     km: 0,
-    skorost: 0,
+    baza: 0,
     polosa: 1,
     cel: 1,
     etap: 0,
@@ -136,8 +140,18 @@ export function upravlyat(g: Igra, k: Komanda) {
   }
 }
 
+// Считаем только кадры движения. Пауза и смена недели не влияют на разгон.
+export function temp(g: Igra) {
+  const t = Math.min(1, g.kadr / (HZ * RAZGON));
+  return (1 + t * t * (3 - 2 * t)) * (g.kofe ? 2 : 1);
+}
+
+export const skorost = (g: Igra) => g.baza * temp(g);
+export const schitKofe = (g: Igra) =>
+  Math.max(0, g.kofe - (KOFE - SCHIT_KOFE) * HZ);
 export const mnozhitel = (g: Igra) =>
-  (g.kofe ? 2 : 1) * Math.min(5, 1 + Math.floor(g.seriya / 4));
+  (g.kofe > (KOFE - 5) * HZ ? 2 : 1) *
+  Math.min(5, 1 + Math.floor(g.seriya / 4));
 export const rezultat = (g: Igra) => Math.floor(g.km) + g.ochki;
 
 function vstrecha(g: Igra, v: Vid): Signal {
@@ -147,7 +161,7 @@ function vstrecha(g: Igra, v: Vid): Signal {
       g.ochki += 120;
       return 'obgon';
     }
-    if (g.zashchita) return 'zashchita';
+    if (g.zashchita || schitKofe(g)) return 'zashchita';
     if (g.schit) {
       g.schit = false;
       g.zashchita = 65;
@@ -156,7 +170,7 @@ function vstrecha(g: Igra, v: Vid): Signal {
     g.seriya = g.gaz = g.nitro = 0;
     g.zashchita = 115;
     g.udar = 45;
-    g.skorost = 5;
+    g.baza = 5;
     if (v === 'maslo') {
       g.tormoz = 95;
       return v;
@@ -171,8 +185,7 @@ function vstrecha(g: Igra, v: Vid): Signal {
   } else {
     g.ochki += 75;
     if (v === 'kofe') {
-      g.kofe = HZ * 5;
-      g.gaz = HZ * 3;
+      g.kofe = HZ * KOFE;
       g.tormoz = 0;
     }
     if (v === 'schit') g.schit = true;
@@ -207,22 +220,15 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
     'zaryadka',
     'magnit',
     'nitro',
-    'kofe',
   ] as const) {
     if (g[key]) g[key]--;
   }
-  const cel = g.udar
-    ? 6
-    : g.tormoz
-      ? 9
-      : g.nitro
-        ? 37
-        : g.gaz
-          ? 29
-          : 17 + 3 * g.etap;
-  g.skorost += Math.max(-1.25, Math.min(0.38, cel - g.skorost));
-  g.polosa += Math.max(-0.075, Math.min(0.075, g.cel - g.polosa));
-  g.km += (g.skorost * KM_NA_EDINICU) / HZ;
+  const cel = g.udar ? 6 : g.tormoz ? 9 : g.nitro ? 37 : g.gaz ? 29 : 17;
+  g.baza += Math.max(-1.25, Math.min(0.38, cel - g.baza));
+  // На высокой скорости оставляем возможность перестроиться между соседними рядами.
+  const shagVbok = 0.075 * Math.sqrt(temp(g));
+  g.polosa += Math.max(-shagVbok, Math.min(shagVbok, g.cel - g.polosa));
+  g.km += (skorost(g) * KM_NA_EDINICU) / HZ;
   // Подгружаем трассу за горизонт, не сбрасывая жизни, очки и активные бонусы.
   if (g.km >= g.weeks * NEDELYA - SUTKI) {
     g.plan.push(...trassa(g.seed, g.weeks));
@@ -235,6 +241,7 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
     signal?.('etap');
   }
   // Считаем ряд один раз при пересечении носом машины, без пропусков на высокой скорости.
+  let novyyKofe = false;
   while (g.plan.length && g.plan[0].km <= g.km) {
     const p = g.plan.shift()!;
     if (p.vid === 'moneta' && (g.magnit || g.krylya)) {
@@ -242,9 +249,12 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
       vstrecha(g, p.vid);
     } else if (p.polosa === Math.round(g.polosa)) {
       const s = vstrecha(g, p.vid);
+      if (s === 'kofe') novyyKofe = true;
       signal?.(s);
     }
   }
+  // Чашка подобрана в конце шага. Отсчёт начинается со следующего метра пути.
+  if (g.kofe && !novyyKofe) g.kofe--;
   if (g.zhizni <= 0) {
     g.konec = true;
     signal?.('proigrysh');
@@ -252,7 +262,6 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
 }
 
 export const MAX_KOMAND = 1200;
-export const VERSIYA = 2;
 
 export function imyaIgroka(s: string) {
   const name = s.trim().replace(/ +/g, ' ');
