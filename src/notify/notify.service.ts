@@ -88,6 +88,42 @@ export class NotifyService {
     }
   }
 
+  async newsCommentCreated(comment: {
+    id: number;
+    slug: string;
+    title: string;
+    name: string;
+    body: string;
+  }): Promise<boolean> {
+    if (!this.transport || !this.to) return false;
+    const origin = this.siteUrl || 'https://prorelsa.ru';
+    try {
+      await this.transport.sendMail({
+        from: this.from,
+        to: this.to,
+        subject: '[ПроРельс] Новый комментарий № ' + comment.id + ' к новости',
+        text: [
+          comment.title,
+          'Автор — ' + comment.name,
+          '',
+          comment.body,
+          '',
+          'Открыть обсуждение',
+          origin + '/novosti/' + encodeURIComponent(comment.slug) + '#comments',
+          '',
+          'Управление комментарием',
+          origin + '/admin/news-comments?id=' + comment.id,
+        ].join('\n'),
+      });
+      return true;
+    } catch {
+      this.logger.error(
+        'Не отправлено уведомление о комментарии ' + comment.id,
+      );
+      return false;
+    }
+  }
+
   async chatMessageCreated(message: {
     id: number;
     body: string;
