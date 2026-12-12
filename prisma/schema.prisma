@@ -313,3 +313,14 @@ model ChatMessage {
   @@index([conversationId, sender, readAt])
   @@index([notificationDueAt])
 }
+
+model DeliveryRecord {
+  playerKey String   @id @db.VarChar(16)
+  name      String   @db.VarChar(16)
+  score     Int
+  km        Int
+  reachedAt DateTime @default(now())
+
+  @@index([reachedAt(sort: Desc)])
+  @@index([score(sort: Desc), reachedAt])
+}
