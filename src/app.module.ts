@@ -13,6 +13,7 @@ import { SeoModule } from './seo/seo.module';
 import { ChatModule } from './chat/chat.module';
 import { ArticleModule } from './article/article.module';
 import { NormativModule } from './normativ/normativ.module';
+import { NewsCommentsModule } from './news-comments/news-comments.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { NormativModule } from './normativ/normativ.module';
     ChatModule,
     ArticleModule,
     NormativModule,
+    NewsCommentsModule,
   ],
   controllers: [],
   providers: [],

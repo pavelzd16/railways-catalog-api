@@ -324,3 +324,21 @@ model DeliveryRecord {
   @@index([reachedAt(sort: Desc)])
   @@index([score(sort: Desc), reachedAt])
 }
+
+model NewsComment {
+  id              Int       @id @default(autoincrement())
+  slug            String    @db.VarChar(150)
+  title           String
+  name            String    @db.VarChar(60)
+  body            String    @db.VarChar(2000)
+  submissionId    String    @unique @db.Uuid
+  createdAt       DateTime  @default(now())
+  hidden          Boolean   @default(false)
+  mailDueAt       DateTime? @default(now())
+  mailAttempts    Int       @default(0)
+  mailSentAt      DateTime?
+
+  @@index([slug, hidden, id])
+  @@index([hidden, id])
+  @@index([mailDueAt])
+}
