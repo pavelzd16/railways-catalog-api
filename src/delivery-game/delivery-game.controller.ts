@@ -16,6 +16,11 @@ export class DeliveryGameController {
     return this.game.start(ip, body);
   }
 
+  @Post('progress')
+  progress(@Ip() ip: string, @Body() body: unknown) {
+    return this.game.progress(ip, body);
+  }
+
   @Post('finish')
   finish(@Ip() ip: string, @Body() body: unknown) {
     return this.game.finish(ip, body);

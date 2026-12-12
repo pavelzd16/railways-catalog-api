@@ -1,4 +1,4 @@
-// Версия 1. Симуляция и команды синхронны с railways-catalog-api/src/delivery-game/igra.ts.
+// Версия 2. Симуляция и команды синхронны с railways-catalog-api/src/delivery-game/igra.ts.
 // «Рейс 1500». Фиксированный шаг и воспроизводимый маршрут, независимые от canvas и частоты экрана.
 export const DNI = [
   'Понедельник',
@@ -10,7 +10,7 @@ export const DNI = [
   'Воскресенье',
 ] as const;
 export const SUTKI = 1500;
-export const FINISH = SUTKI * DNI.length;
+export const NEDELYA = SUTKI * DNI.length;
 // Скорость прокрутки и интервалы между препятствиями заданы в игровых единицах.
 export const KM_NA_EDINICU = 7;
 export const HZ = 60;
@@ -35,28 +35,21 @@ export const BONUSY = [
 export type Vid = (typeof PREGRADY)[number] | (typeof BONUSY)[number];
 export type Predmet = { km: number; polosa: number; vid: Vid };
 export type Signal =
-  | Vid
-  | 'udar'
-  | 'zashchita'
-  | 'obgon'
-  | 'pryzhok'
-  | 'finish'
-  | 'proigrysh'
-  | 'etap';
+  Vid | 'udar' | 'zashchita' | 'obgon' | 'pryzhok' | 'proigrysh' | 'etap';
 
 export function pregrada(v: Vid) {
   return (PREGRADY as readonly string[]).includes(v);
 }
 
-function trassa(seed: number) {
-  let s = seed >>> 0;
+function trassa(seed: number, week = 0) {
+  let s = (seed + Math.imul(week, 0x9e3779b9)) >>> 0;
   const vybor = (n: number) => {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
     return Math.floor((s / 4294967296) * n);
   };
   const plan: Predmet[] = [];
   function dobavit(km: number, polosa: number, vid: Vid) {
-    plan.push({ km: km * KM_NA_EDINICU, polosa, vid });
+    plan.push({ km: week * NEDELYA + km * KM_NA_EDINICU, polosa, vid });
   }
   // Понедельник. Первая чашка в центральной полосе, сразу за ней — монеты.
   dobavit(13, 1, 'kofe');
@@ -69,7 +62,7 @@ function trassa(seed: number) {
   const nagrady: Vid[] = ['nitro', 'magnit', 'schit', 'remont', 'krylya'];
   let pred = 1;
   let bonus = vybor(nagrady.length);
-  for (let km = 124, n = 0; km < FINISH / KM_NA_EDINICU - 15; n++) {
+  for (let km = 124, n = 0; km < NEDELYA / KM_NA_EDINICU - 15; n++) {
     // В каждом ряду есть проезд. Свободный коридор сдвигается максимум на одну полосу.
     const etap = Math.floor(km / 500);
     const proezd = pred === 1 ? vybor(3) : vybor(3) ? 1 : pred;
@@ -82,13 +75,15 @@ function trassa(seed: number) {
     dobavit(km, proezd, vid);
     if (vid === 'moneta' && vybor(2)) dobavit(km + 7, proezd, vid);
     pred = proezd;
-    km += 33 - etap * 5 + vybor(5);
+    km += 33 - etap * 5 - Math.min(3, week) + vybor(5);
   }
   return plan.sort((a, b) => a.km - b.km);
 }
 
 export function novayaIgra(seed: number) {
   return {
+    seed,
+    weeks: 1,
     plan: trassa(seed),
     kadr: 0,
     km: 0,
@@ -227,9 +222,15 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
           : 17 + 3 * g.etap;
   g.skorost += Math.max(-1.25, Math.min(0.38, cel - g.skorost));
   g.polosa += Math.max(-0.075, Math.min(0.075, g.cel - g.polosa));
-  g.km = Math.min(FINISH, g.km + (g.skorost * KM_NA_EDINICU) / HZ);
-  if (g.den < DNI.length - 1 && g.km >= (g.den + 1) * SUTKI) {
-    g.den++;
+  g.km += (g.skorost * KM_NA_EDINICU) / HZ;
+  // Подгружаем трассу за горизонт, не сбрасывая жизни, очки и активные бонусы.
+  if (g.km >= g.weeks * NEDELYA - SUTKI) {
+    g.plan.push(...trassa(g.seed, g.weeks));
+    g.weeks++;
+  }
+  const den = Math.floor(g.km / SUTKI) % DNI.length;
+  if (den !== g.den) {
+    g.den = den;
     g.etap = g.den < 2 ? 0 : g.den < 5 ? 1 : 2;
     signal?.('etap');
   }
@@ -244,17 +245,14 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
       signal?.(s);
     }
   }
-  if (g.zhizni <= 0 || g.km === FINISH) {
+  if (g.zhizni <= 0) {
     g.konec = true;
-    if (g.zhizni > 0)
-      g.ochki +=
-        1000 + g.zhizni * 300 + Math.max(0, 3000 - Math.round(g.kadr / 2));
-    signal?.(g.zhizni > 0 ? 'finish' : 'proigrysh');
+    signal?.('proigrysh');
   }
 }
 
 export const MAX_KOMAND = 1200;
-export const VERSIYA = 1;
+export const VERSIYA = 2;
 
 export function imyaIgroka(s: string) {
   const name = s.trim().replace(/ +/g, ' ');

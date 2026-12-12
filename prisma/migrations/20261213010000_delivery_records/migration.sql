@@ -2,7 +2,7 @@ CREATE TABLE "DeliveryRecord" (
     "playerKey" VARCHAR(16) PRIMARY KEY,
     "name" VARCHAR(16) NOT NULL,
     "score" INTEGER NOT NULL CHECK ("score" > 0),
-    "km" INTEGER NOT NULL CHECK ("km" BETWEEN 1 AND 10500),
+    "km" INTEGER NOT NULL CHECK ("km" > 0),
     "reachedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

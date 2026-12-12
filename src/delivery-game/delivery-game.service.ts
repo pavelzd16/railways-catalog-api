@@ -9,6 +9,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { PrismaService } from 'prisma/prisma.service';
 import {
   HZ,
+  type Igra,
   KOMANDY,
   MAX_KOMAND,
   VERSIYA,
@@ -19,7 +20,13 @@ import {
   upravlyat,
 } from './igra';
 
-type Session = { seed: number; name: string; created: number };
+type Session = {
+  seed: number;
+  name: string;
+  created: number;
+  touched: number;
+  game?: Igra;
+};
 const TTL = 15 * 60_000;
 const select = { name: true, score: true, km: true } as const;
 
@@ -32,11 +39,15 @@ function invalid(): never {
 }
 
 // В запросе нет очков или пройденных километров. Проверяем маршрут по командам за рулём.
-export function replay(seed: number, inputs: unknown, elapsed: number) {
+function advance(g: Igra, inputs: unknown, elapsed: number, frame?: number) {
   if (!Array.isArray(inputs) || inputs.length > MAX_KOMAND) invalid();
-  const g = novayaIgra(seed);
   let next = 0;
-  const stop = Math.min(300 * HZ, Math.floor(((elapsed + 500) * HZ) / 1000));
+  const possible = Math.min(
+    g.kadr + 300 * HZ,
+    Math.floor(((elapsed + 500) * HZ) / 1000),
+  );
+  const stop = frame ?? possible;
+  if (!Number.isInteger(stop) || stop <= g.kadr || stop > possible) invalid();
   while (!g.konec && g.kadr < stop) {
     while (next < inputs.length) {
       const pair: unknown = inputs[next];
@@ -58,7 +69,20 @@ export function replay(seed: number, inputs: unknown, elapsed: number) {
     }
     shag(g);
   }
-  if (!g.konec || next !== inputs.length) invalid();
+  if (
+    next !== inputs.length ||
+    (frame === undefined ? !g.konec : g.konec || g.kadr !== frame)
+  )
+    invalid();
+}
+
+export function replay(
+  seed: number,
+  inputs: unknown,
+  elapsed: number,
+  g = novayaIgra(seed),
+) {
+  advance(g, inputs, elapsed);
   return { score: rezultat(g), km: Math.floor(g.km) };
 }
 
@@ -94,14 +118,39 @@ export class DeliveryGameService {
     const name = imyaIgroka(body.name);
     if (!name) invalid();
     for (const [id, race] of this.races) {
-      if (created - race.created > TTL) this.races.delete(id);
+      if (created - race.touched > TTL) this.races.delete(id);
       else break;
     }
     if (this.races.size >= 5000) throw new ServiceUnavailableException();
     const id = randomUUID();
     const seed = randomInt(0, 0x100000000);
-    this.races.set(id, { seed, name, created });
+    this.races.set(id, { seed, name, created, touched: created });
     return { id, seed };
+  }
+
+  private take(id: string, now: number) {
+    const race = this.races.get(id);
+    this.races.delete(id);
+    if (!race || now - race.touched > TTL)
+      throw new GoneException('Заезд истёк или уже завершён');
+    return race;
+  }
+
+  // Длинный рейс продолжается с последнего проверенного кадра. В БД пишем только после потери жизней.
+  progress(ip: string, body: unknown) {
+    const now = Date.now();
+    this.limit(ip, now);
+    if (
+      !object(body) ||
+      typeof body.id !== 'string' ||
+      typeof body.frame !== 'number'
+    )
+      invalid();
+    const race = this.take(body.id, now);
+    const game = race.game ?? novayaIgra(race.seed);
+    advance(game, body.inputs, now - race.created, body.frame);
+    this.races.set(body.id, { ...race, game, touched: now });
+    return { frame: game.kadr };
   }
 
   async finish(ip: string, body: unknown) {
@@ -113,11 +162,13 @@ export class DeliveryGameService {
       Object.keys(body).some((k) => k !== 'id' && k !== 'inputs')
     )
       invalid();
-    const race = this.races.get(body.id);
-    this.races.delete(body.id);
-    if (!race || now - race.created > TTL)
-      throw new GoneException('Заезд истёк или уже завершён');
-    const { score, km } = replay(race.seed, body.inputs, now - race.created);
+    const race = this.take(body.id, now);
+    const { score, km } = replay(
+      race.seed,
+      body.inputs,
+      now - race.created,
+      race.game,
+    );
     const key = race.name.toLowerCase().replace(/ё/g, 'е');
     // Слабый результат и повтор того же рекорда не меняют дату личного лучшего.
     const changed = await this.db.$executeRaw`
