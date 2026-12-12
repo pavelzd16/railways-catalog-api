@@ -14,7 +14,11 @@ export const NEDELYA = SUTKI * DNI.length;
 // Скорость прокрутки и интервалы между препятствиями заданы в игровых единицах.
 export const KM_NA_EDINICU = 7;
 export const HZ = 60;
-export const VERSIYA = 3;
+export const VERSIYA = 4;
+export const KREYSERSKAYA = 17;
+export const MAKS_SKOROST = KREYSERSKAYA * 4;
+// Даже на максимуме между рядами остаётся 0,4 с на реакцию и 0,2 с на перестроение.
+const SHAG_RYADOV = Math.ceil(MAKS_SKOROST * 0.6);
 export const RAZGON = 40;
 export const KOFE = 30;
 export const SCHIT_KOFE = 10;
@@ -61,12 +65,17 @@ function trassa(seed: number, week = 0) {
   dobavit(60, 1, 'barier');
   dobavit(60, 0, 'schit');
   dobavit(60, 2, 'moneta');
-  dobavit(91, 2, 'avto');
-  dobavit(91, 1, 'krylya');
+  dobavit(60 + SHAG_RYADOV, 2, 'avto');
+  dobavit(60 + SHAG_RYADOV, 1, 'krylya');
   const nagrady: Vid[] = ['nitro', 'magnit', 'schit', 'remont', 'krylya'];
   let pred = 1;
   let bonus = vybor(nagrady.length);
-  for (let km = 124, n = 0; km < NEDELYA / KM_NA_EDINICU - 15; n++) {
+  const sleduyushchiyKofe = NEDELYA / KM_NA_EDINICU + 13;
+  for (
+    let km = 60 + 2 * SHAG_RYADOV, n = 0;
+    km <= sleduyushchiyKofe - SHAG_RYADOV;
+    n++
+  ) {
     // В каждом ряду есть проезд. Свободный коридор сдвигается максимум на одну полосу.
     const etap = Math.floor(km / 500);
     const proezd = pred === 1 ? vybor(3) : vybor(3) ? 1 : pred;
@@ -79,7 +88,7 @@ function trassa(seed: number, week = 0) {
     dobavit(km, proezd, vid);
     if (vid === 'moneta' && vybor(2)) dobavit(km + 7, proezd, vid);
     pred = proezd;
-    km += 33 - etap * 5 - Math.min(3, week) + vybor(5);
+    km += SHAG_RYADOV + (2 - etap) * 3 + Math.max(0, 3 - week) + vybor(5);
   }
   return plan.sort((a, b) => a.km - b.km);
 }
@@ -146,7 +155,10 @@ export function temp(g: Igra) {
   return (1 + t * t * (3 - 2 * t)) * (g.kofe ? 2 : 1);
 }
 
-export const skorost = (g: Igra) => g.baza * temp(g);
+export function skorost(g: Igra) {
+  const k = temp(g);
+  return g.baza >= MAKS_SKOROST / k ? MAKS_SKOROST : g.baza * k;
+}
 export const schitKofe = (g: Igra) =>
   Math.max(0, g.kofe - (KOFE - SCHIT_KOFE) * HZ);
 export const mnozhitel = (g: Igra) =>
@@ -223,8 +235,19 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
   ] as const) {
     if (g[key]) g[key]--;
   }
-  const cel = g.udar ? 6 : g.tormoz ? 9 : g.nitro ? 37 : g.gaz ? 29 : 17;
-  g.baza += Math.max(-1.25, Math.min(0.38, cel - g.baza));
+  const cel = g.udar
+    ? 6
+    : g.tormoz
+      ? 9
+      : g.nitro
+        ? 37
+        : g.gaz
+          ? 29
+          : KREYSERSKAYA;
+  // Не копим разгон сверх предела, чтобы тормоз срабатывал с первого кадра.
+  const limit = MAKS_SKOROST / temp(g);
+  const baza = Math.min(limit, g.baza);
+  g.baza = Math.min(limit, baza + Math.max(-1.25, Math.min(0.38, cel - baza)));
   // На высокой скорости оставляем возможность перестроиться между соседними рядами.
   const shagVbok = 0.075 * Math.sqrt(temp(g));
   g.polosa += Math.max(-shagVbok, Math.min(shagVbok, g.cel - g.polosa));
