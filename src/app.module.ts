@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { DeliveryGameModule } from './delivery-game/delivery-game.module';
 import { FileModule } from './file/file.module';
 import { ProductCategoryModule } from './product-category/product-category.module';
 import { ProductSubcategoryModule } from './product-subcategory/product-subcategory.module';
@@ -15,6 +16,7 @@ import { NormativModule } from './normativ/normativ.module';
 
 @Module({
   imports: [
+    DeliveryGameModule,
     ProductModule,
     ProductCategoryModule,
     ProductSubcategoryModule,
