@@ -94,6 +94,7 @@ export class NotifyService {
     title: string;
     name: string;
     body: string;
+    rating: number | null;
   }): Promise<boolean> {
     if (!this.transport || !this.to) return false;
     const origin = this.siteUrl || 'https://prorelsa.ru';
@@ -105,6 +106,7 @@ export class NotifyService {
         text: [
           comment.title,
           'Автор — ' + comment.name,
+          ...(comment.rating ? ['Оценка — ' + comment.rating + ' из 5'] : []),
           '',
           comment.body,
           '',

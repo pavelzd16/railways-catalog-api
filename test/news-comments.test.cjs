@@ -10,6 +10,7 @@ const { NotifyService } = require('../dist/src/notify/notify.service');
 const sample = { name: 'Лев', body: 'Как изменились требования?' };
 const row = {
   ...sample,
+  rating: 4,
   id: 8,
   slug: 'news-01',
   title: 'Новость',
@@ -21,6 +22,7 @@ test('Нужны только имя и текст. Пустые и лишние
   const valid = submission({ name: '  Анна-Мария ', body: '  Текст  ' });
   assert.equal(valid.name, 'Анна-Мария');
   assert.equal(valid.body, 'Текст');
+  assert.equal(valid.rating, null);
   assert.ok(valid.submissionId);
   for (const invalid of [
     { name: '' },
@@ -39,6 +41,16 @@ test('Нужны только имя и текст. Пустые и лишние
   }
 });
 
+test('Оценка необязательна. Принимаются только целые числа от 1 до 5', () => {
+  for (const rating of [null, 1, 2, 3, 4, 5]) {
+    assert.equal(submission({ ...sample, rating }).rating, rating);
+  }
+  for (const rating of [-1, 0, 6, 3.5, '5', true, [], {}, NaN, Infinity]) {
+    assert.throws(() => submission({ ...sample, rating }), { status: 400 });
+  }
+  assert.throws(() => submission({ name: 'Лев', rating: 5 }), { status: 400 });
+});
+
 test('Публичный список изолирован по новости, скрытым записям и курсору', async () => {
   const rows = Array.from({ length: 21 }, (_, i) => ({ ...row, id: 60 - i }));
   const db = {
@@ -55,6 +67,7 @@ test('Публичный список изолирован по новости, 
           'createdAt',
           'id',
           'name',
+          'rating',
         ]);
         assert.equal(take, 21);
         return rows;
@@ -68,6 +81,7 @@ test('Публичный список изолирован по новости, 
   const service = new NewsCommentsService(db);
   const page = await service.list(row.slug, '61');
   assert.equal(page.items.length, 20);
+  assert.equal(page.items[0].rating, 4);
   assert.equal(page.total, 52);
   assert.equal(page.next, 41);
   await assert.rejects(service.list('bad/slug'), { status: 404 });
@@ -96,12 +110,18 @@ test('Письмо ставится в очередь только после с
       },
     },
   );
-  const req = submission(sample);
+  const req = submission({ ...sample, rating: 5 });
   const saved = await svc.create(row.slug, req, 'local');
   assert.equal(saved.id, 8);
+  assert.equal(saved.rating, 5);
+  assert.equal(stored.rating, 5);
   assert.equal(flushes, 1);
   assert.equal(stored.title, row.title);
   assert.equal((await svc.create(row.slug, req, 'local')).id, saved.id);
+  await assert.rejects(
+    svc.create(row.slug, { ...req, rating: 1 }, 'local'),
+    { status: 409 },
+  );
   await assert.rejects(svc.create('news-02', req, 'local'), { status: 409 });
   await assert.rejects(
     svc.create(row.slug, { ...req, name: 'Другой' }, 'local'),
@@ -138,11 +158,14 @@ test('Письмо в тот же ящик, что и заявки, с текс�
     row.name,
     row.body,
     row.title,
+    'Оценка — 4 из 5',
     '/novosti/news-01#comments',
     '/admin/news-comments?id=8',
   ])
     assert.ok(sent[0].text.includes(text));
   assert.equal(sent[0].html, undefined);
+  await notify.newsCommentCreated({ ...row, rating: null });
+  assert.doesNotMatch(sent[1].text, /Оценка/);
   notify.logger = { error() {} };
   notify.transport = {
     sendMail: async () => {

@@ -331,6 +331,7 @@ model NewsComment {
   title           String
   name            String    @db.VarChar(60)
   body            String    @db.VarChar(2000)
+  rating          Int?      @db.SmallInt
   submissionId    String    @unique @db.Uuid
   createdAt       DateTime  @default(now())
   hidden          Boolean   @default(false)

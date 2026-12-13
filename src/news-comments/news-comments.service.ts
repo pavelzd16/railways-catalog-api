@@ -11,7 +11,13 @@ import { CommentMail } from './comment-mail';
 import { NewsIndex } from './news-index';
 
 const pageSize = 20;
-const fields = { id: true, name: true, body: true, createdAt: true } as const;
+const fields = {
+  id: true,
+  name: true,
+  body: true,
+  rating: true,
+  createdAt: true,
+} as const;
 const adminFields = {
   ...fields,
   slug: true,
@@ -48,7 +54,7 @@ export function submission(input: unknown) {
   const value = record(input);
   if (
     Object.keys(value).some(
-      (k) => !['name', 'body', 'submissionId'].includes(k),
+      (k) => !['name', 'body', 'rating', 'submissionId'].includes(k),
     )
   )
     throw new BadRequestException('Лишние поля в комментарии');
@@ -75,9 +81,18 @@ export function submission(input: unknown) {
     /[\p{Cc}]/u.test(body.replace(/[\n\t]/g, ''))
   )
     throw new BadRequestException('Введите комментарий до 2000 символов.');
+  const rating = value.rating ?? null;
+  if (
+    rating !== null &&
+    (typeof rating !== 'number' ||
+      !Number.isInteger(rating) ||
+      rating < 1 ||
+      rating > 5)
+  )
+    throw new BadRequestException('Укажите оценку от 1 до 5 звёзд.');
   const submissionId =
     value.submissionId === undefined ? randomUUID() : uuid(value.submissionId);
-  return { name, body, submissionId };
+  return { name, body, rating, submissionId };
 }
 
 @Injectable()
@@ -123,6 +138,7 @@ export class NewsCommentsService {
       row.slug !== slug ||
       row.name !== data.name ||
       row.body !== data.body ||
+      row.rating !== data.rating ||
       row.hidden
     )
       throw new ConflictException(
@@ -133,6 +149,7 @@ export class NewsCommentsService {
       id: row.id,
       name: row.name,
       body: row.body,
+      rating: row.rating,
       createdAt: row.createdAt,
     };
   }
