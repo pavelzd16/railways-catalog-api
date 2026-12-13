@@ -9,6 +9,10 @@ import { PrismaService } from 'prisma/prisma.service';
 import { ChatLimiter, record, uuid } from 'src/chat/chat-validation';
 import { CommentMail } from './comment-mail';
 import { NewsIndex } from './news-index';
+import { checkProductId, productTarget } from './product-target';
+
+type Target =
+  { slug: string; productId: null } | { slug: null; productId: string };
 
 const pageSize = 20;
 const fields = {
@@ -21,6 +25,8 @@ const fields = {
 const adminFields = {
   ...fields,
   slug: true,
+  productPath: true,
+  productSku: true,
   title: true,
   hidden: true,
   mailSentAt: true,
@@ -106,7 +112,16 @@ export class NewsCommentsService {
 
   async list(slug: string, before?: string) {
     checkSlug(slug);
-    const where = { slug, hidden: false };
+    return this.publicPage({ slug, productId: null }, before);
+  }
+
+  async listProduct(productId: string, before?: string) {
+    checkProductId(productId);
+    return this.publicPage({ slug: null, productId }, before);
+  }
+
+  private async publicPage(target: Target, before?: string) {
+    const where = { ...target, hidden: false };
     const [items, total] = await this.db.$transaction([
       this.db.newsComment.findMany({
         where: {
@@ -124,18 +139,31 @@ export class NewsCommentsService {
 
   async create(slug: string, input: unknown, ip: string) {
     checkSlug(slug);
+    return this.save({ slug, productId: null }, input, ip);
+  }
+
+  async createProduct(productId: string, input: unknown, ip: string) {
+    checkProductId(productId);
+    return this.save({ slug: null, productId }, input, ip);
+  }
+
+  private async save(target: Target, input: unknown, ip: string) {
     const data = submission(input);
     this.limiter.check(ip, 8, 60000);
-    const title = await this.index.title(slug);
+    const details =
+      target.productId !== null
+        ? await productTarget(this.db, target.productId)
+        : { title: await this.index.title(target.slug) };
     // При повторной отправке после обрыва сети возвращаем тот же результат.
     const row = await this.db.newsComment.upsert({
       where: { submissionId: data.submissionId },
-      create: { ...data, slug, title },
+      create: { ...data, ...target, ...details },
       update: {},
-      select: { ...fields, slug: true, hidden: true },
+      select: { ...fields, slug: true, productId: true, hidden: true },
     });
     if (
-      row.slug !== slug ||
+      row.slug !== target.slug ||
+      row.productId !== target.productId ||
       row.name !== data.name ||
       row.body !== data.body ||
       row.rating !== data.rating ||

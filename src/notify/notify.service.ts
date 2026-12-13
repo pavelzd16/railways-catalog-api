@@ -88,9 +88,11 @@ export class NotifyService {
     }
   }
 
-  async newsCommentCreated(comment: {
+  async commentCreated(comment: {
     id: number;
-    slug: string;
+    slug: string | null;
+    productPath: string | null;
+    productSku: string | null;
     title: string;
     name: string;
     body: string;
@@ -98,20 +100,25 @@ export class NotifyService {
   }): Promise<boolean> {
     if (!this.transport || !this.to) return false;
     const origin = this.siteUrl || 'https://prorelsa.ru';
+    const path =
+      comment.productPath ??
+      '/novosti/' + encodeURIComponent(comment.slug ?? '');
+    const subject = comment.productPath ? 'к товару' : 'к новости';
     try {
       await this.transport.sendMail({
         from: this.from,
         to: this.to,
-        subject: '[ПроРельс] Новый комментарий № ' + comment.id + ' к новости',
+        subject: '[ПроРельс] Новый комментарий № ' + comment.id + ' ' + subject,
         text: [
           comment.title,
+          ...(comment.productSku ? ['Артикул — ' + comment.productSku] : []),
           'Автор — ' + comment.name,
           ...(comment.rating ? ['Оценка — ' + comment.rating + ' из 5'] : []),
           '',
           comment.body,
           '',
           'Открыть обсуждение',
-          origin + '/novosti/' + encodeURIComponent(comment.slug) + '#comments',
+          origin + path + '#comments',
           '',
           'Управление комментарием',
           origin + '/admin/news-comments?id=' + comment.id,

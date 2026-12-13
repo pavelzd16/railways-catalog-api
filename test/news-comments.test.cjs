@@ -59,6 +59,7 @@ test('Публичный список изолирован по новости, 
       findMany({ where, select, take }) {
         assert.deepEqual(where, {
           slug: row.slug,
+          productId: null,
           hidden: false,
           id: { lt: 61 },
         });
@@ -73,7 +74,11 @@ test('Публичный список изолирован по новости, 
         return rows;
       },
       count({ where }) {
-        assert.deepEqual(where, { slug: row.slug, hidden: false });
+        assert.deepEqual(where, {
+          slug: row.slug,
+          productId: null,
+          hidden: false,
+        });
         return 52;
       },
     },
@@ -118,10 +123,9 @@ test('Письмо ставится в очередь только после с
   assert.equal(flushes, 1);
   assert.equal(stored.title, row.title);
   assert.equal((await svc.create(row.slug, req, 'local')).id, saved.id);
-  await assert.rejects(
-    svc.create(row.slug, { ...req, rating: 1 }, 'local'),
-    { status: 409 },
-  );
+  await assert.rejects(svc.create(row.slug, { ...req, rating: 1 }, 'local'), {
+    status: 409,
+  });
   await assert.rejects(svc.create('news-02', req, 'local'), { status: 409 });
   await assert.rejects(
     svc.create(row.slug, { ...req, name: 'Другой' }, 'local'),
@@ -152,7 +156,7 @@ test('Письмо в тот же ящик, что и заявки, с текс�
   notify.to = 'requests@example.invalid';
   notify.siteUrl = 'https://example.invalid';
   notify.transport = { sendMail: async (m) => sent.push(m) };
-  assert.equal(await notify.newsCommentCreated(row), true);
+  assert.equal(await notify.commentCreated(row), true);
   assert.equal(sent[0].to, notify.to);
   for (const text of [
     row.name,
@@ -164,15 +168,36 @@ test('Письмо в тот же ящик, что и заявки, с текс�
   ])
     assert.ok(sent[0].text.includes(text));
   assert.equal(sent[0].html, undefined);
-  await notify.newsCommentCreated({ ...row, rating: null });
+  await notify.commentCreated({ ...row, rating: null });
   assert.doesNotMatch(sent[1].text, /Оценка/);
+  const productPath = '/catalog/relsy/product/r65';
+  await notify.commentCreated({
+    ...row,
+    slug: null,
+    productPath,
+    productSku: 'TM-0001',
+    title: 'Рельс Р65',
+  });
+  assert.equal(sent[2].to, notify.to);
+  assert.match(sent[2].subject, /к товару/);
+  for (const text of [
+    'Рельс Р65',
+    'Артикул — TM-0001',
+    row.name,
+    row.body,
+    'Оценка — 4 из 5',
+    notify.siteUrl + productPath + '#comments',
+    '/admin/news-comments?id=8',
+  ])
+    assert.ok(sent[2].text.includes(text));
+  assert.doesNotMatch(sent[2].text, /\/novosti\//);
   notify.logger = { error() {} };
   notify.transport = {
     sendMail: async () => {
       throw Error('SMTP');
     },
   };
-  assert.equal(await notify.newsCommentCreated(row), false);
+  assert.equal(await notify.commentCreated(row), false);
 });
 
 test('При отказе почты сохранённый комментарий остаётся в очереди. Повторная обработка не дублирует письмо', async () => {
@@ -194,7 +219,7 @@ test('При отказе почты сохранённый комментари
     },
   };
   let attempts = 0;
-  const mail = { newsCommentCreated: async () => ++attempts > 1 };
+  const mail = { commentCreated: async () => ++attempts > 1 };
   const queue = new CommentMail(db, mail);
   await queue.flush();
   assert.ok(item.mailDueAt > new Date());

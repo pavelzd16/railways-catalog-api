@@ -14,6 +14,30 @@ import type { Request } from 'express';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { NewsCommentsService } from './news-comments.service';
 
+@Controller('product-comments')
+export class ProductCommentsController {
+  constructor(private readonly comments: NewsCommentsService) {}
+
+  @Get(':productId')
+  @Header('Cache-Control', 'no-store')
+  list(@Param('productId') id: string, @Query('before') before?: string) {
+    return this.comments.listProduct(id, before);
+  }
+
+  @Post(':productId')
+  create(
+    @Param('productId') id: string,
+    @Body() input: unknown,
+    @Req() req: Request,
+  ) {
+    return this.comments.createProduct(
+      id,
+      input,
+      req.ip || req.socket.remoteAddress || 'unknown',
+    );
+  }
+}
+
 @Controller('news-comments')
 export class NewsCommentsController {
   constructor(private readonly comments: NewsCommentsService) {}

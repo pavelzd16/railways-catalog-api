@@ -327,7 +327,11 @@ model DeliveryRecord {
 
 model NewsComment {
   id              Int       @id @default(autoincrement())
-  slug            String    @db.VarChar(150)
+  // Один адресат: новость по slug либо товар по постоянному ID.
+  slug            String?   @db.VarChar(150)
+  productId       String?
+  productPath     String?
+  productSku      String?
   title           String
   name            String    @db.VarChar(60)
   body            String    @db.VarChar(2000)
@@ -340,6 +344,7 @@ model NewsComment {
   mailSentAt      DateTime?
 
   @@index([slug, hidden, id])
+  @@index([productId, hidden, id])
   @@index([hidden, id])
   @@index([mailDueAt])
 }
