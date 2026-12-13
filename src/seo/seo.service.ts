@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
+import { engineeringPaths } from './engineering-paths';
 import { catalogPath, escapeXml, getSiteUrl, productPath } from './site-url';
 
 const CHUNK_SIZE = 45000;
@@ -132,6 +133,12 @@ export class SeoService {
         updatedAt: doc.updatedAt,
       })),
     ];
+    // У товара из базы есть точная дата. Сохраняем её, если карточку из
+    // справочника перенесли в базу до обновления списка фронтенда.
+    const knownPaths = new Set(entries.map(({ path }) => path));
+    for (const path of engineeringPaths) {
+      if (!knownPaths.has(path)) entries.push({ path });
+    }
     const prefix = '<?xml version="1.0" encoding="UTF-8"?>\n';
     const count = Math.ceil(entries.length / CHUNK_SIZE);
     if (part === undefined && count > 1) {

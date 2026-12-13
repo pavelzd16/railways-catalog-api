@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 process.env.DOTENV_CONFIG_QUIET = 'true';
 process.env.SITE_URL = 'https://catalog.example';
 const { SeoService } = require('../dist/src/seo/seo.service');
+const { engineeringPaths } = require('../dist/src/seo/engineering-paths');
 const { getSiteUrl, productPath, escapeXml } = require('../dist/src/seo/site-url');
 
 test('URL paths support products with and without a subcategory', () => {
@@ -60,6 +61,24 @@ test('sitemap lists the catalog tree on static addresses, as the site canonical'
   assert.ok(!/<loc>[^<]*[?=]/.test(xml), 'в карте нет адресов с параметрами');
   assert.equal(query.select.subcategories.where, undefined);
 });
+test('engineering URLs are unique, public, unfiltered and retain real timestamps after migration', async () => {
+  const slug = 'elastichnye-krepleniya-podkranovyh-relsov';
+  const path = '/catalog/' + slug + '/boltovye-prizhimy/product/sinchold-3124-15-42';
+  assert.equal(new Set(engineeringPaths).size, engineeringPaths.length);
+  for (const url of engineeringPaths) assert.match(url, /^\/(?:atlas|chertezhi|catalog)(?:\/[a-z0-9-]+)*$/);
+  const empty = { findMany: async () => [] };
+  const seo = new SeoService({
+    category: empty, article: empty, normDocument: empty, service: empty,
+    product: { findMany: async () => [{ slug: 'sinchold-3124-15-42', category: {slug}, subcategory: {slug:'boltovye-prizhimy'}, updatedAt:new Date('2026-03-01') }] },
+  });
+  const xml = await seo.sitemap();
+  for (const item of ['/chertezhi','/chertezhi/rels-r65','/chertezhi/krepleniya/a120','/atlas',path]) {
+    assert.ok(engineeringPaths.includes(item));
+    assert.equal(xml.split(item + '</loc>').length, 2);
+  }
+  assert.ok(xml.includes(path + '</loc><lastmod>2026-03-01'));
+});
+
 test('large catalogs split into valid sitemap chunks', async () => {
   const seo = new SeoService({
     product: { findMany: async () => Array.from({ length: 45001 }, (_, index) => ({ slug: `p-${index}`, category: { slug: 'rails' }, subcategory: null, updatedAt: new Date('2026-01-01') })) },
@@ -68,8 +87,7 @@ test('large catalogs split into valid sitemap chunks', async () => {
   });
   assert.match(await seo.sitemap(), /<sitemapindex/);
   assert.equal(((await seo.sitemap(1)).match(/<url>/g) || []).length, 45000);
-  // 11 статических адресов (с /faq, /stati и /normativ) + 45001 товар: на вторую часть приходится 12.
-  assert.equal(((await seo.sitemap(2)).match(/<url>/g) || []).length, 12);
+  assert.equal(((await seo.sitemap(2)).match(/<url>/g) || []).length, 12 + engineeringPaths.length);
   await assert.rejects(seo.sitemap(3), error => error.getStatus() === 404);
 });
 test('sitemap dates reflect the relevant entries and are omitted when unknown', async () => {
