@@ -49,7 +49,7 @@ export class CommentMail implements OnModuleInit, OnModuleDestroy {
           },
         });
         if (!claim.count) continue;
-        const delivered = await this.notify.newsCommentCreated(row);
+        const delivered = await this.notify.commentCreated(row);
         const retry = Math.min(
           3600000,
           30000 * 2 ** Math.min(row.mailAttempts, 7),

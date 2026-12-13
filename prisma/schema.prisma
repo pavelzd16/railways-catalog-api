@@ -314,6 +314,14 @@ model ChatMessage {
   @@index([notificationDueAt])
 }
 
+model DeliveryPlayer {
+  playerKey String     @id @db.VarChar(16)
+  name      String     @db.VarChar(16)
+  pinSalt   Bytes
+  pinHash   Bytes
+  failures  DateTime[] @default([]) @db.Timestamptz(3)
+}
+
 model DeliveryRecord {
   playerKey String   @id @db.VarChar(16)
   name      String   @db.VarChar(16)
@@ -327,10 +335,15 @@ model DeliveryRecord {
 
 model NewsComment {
   id              Int       @id @default(autoincrement())
-  slug            String    @db.VarChar(150)
+  // Один адресат: новость по slug либо товар по постоянному ID.
+  slug            String?   @db.VarChar(150)
+  productId       String?
+  productPath     String?
+  productSku      String?
   title           String
   name            String    @db.VarChar(60)
   body            String    @db.VarChar(2000)
+  rating          Int?      @db.SmallInt
   submissionId    String    @unique @db.Uuid
   createdAt       DateTime  @default(now())
   hidden          Boolean   @default(false)
@@ -339,6 +352,7 @@ model NewsComment {
   mailSentAt      DateTime?
 
   @@index([slug, hidden, id])
+  @@index([productId, hidden, id])
   @@index([hidden, id])
   @@index([mailDueAt])
 }

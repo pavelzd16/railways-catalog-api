@@ -3,10 +3,14 @@ const assert = require('node:assert/strict')
 const { DeliveryGameService, replay } = require('../dist/src/delivery-game/delivery-game.service')
 const { NEDELYA, SUTKI, imyaIgroka } = require('../dist/src/delivery-game/igra')
 
-test('Rally v4 replays a known run, including Monday coffee, identically to the client', () => {
+test('Rally v9 replays a known run, including Monday coffee, identically to the client', () => {
   assert.equal(NEDELYA, 10500)
   assert.equal(SUTKI, 1500)
-  assert.deepEqual(replay(42, [], 30000), {score:7983,km:6608})
+  assert.deepEqual(replay(42, [], 30000), {score:6841,km:5616})
+  assert.deepEqual(replay(42, [[0,2],[930,5]], 30000), {score:36799,km:29374})
+  // Газ, отпускание и уход вправо к инспектору. Включает однократное списание 200 очков.
+  assert.deepEqual(replay(2, [[0,2],[930,5],[1110,1]], 31000), {score:35774,km:30599})
+  assert.throws(() => replay(42, [[0,6]], 30000), {status:400})
   assert.throws(() => replay(42, [], 1000), {status:400})
   for (const log of [null, [[1,-1]], [[0,0],[0.2,0]], [[120,0],[15,0]], [[10111,0]], Array(1201).fill([10,1])])
     assert.throws(() => replay(42,log,300000), {status:400})
@@ -18,17 +22,17 @@ test('the name is public, so contact details and markup cannot be entered', () =
 })
 
 test('a session is single-use, cannot submit raw scores or replay immediately', async () => {
-  const service = new DeliveryGameService({})
+  const service = new DeliveryGameService({}, {signIn: async name=>name})
   const ip='test'
-  const start = () => service.start(ip,{version:4,name:'Водитель'})
-  assert.throws(()=>service.start(ip,{version:3,name:'Водитель'}),{status:400})
-  const {id}=start()
+  const start = () => service.start(ip,{version:9,pin:'0012',name:'Водитель'})
+  await assert.rejects(service.start(ip,{version:8,pin:'0012',name:'Водитель'}),{status:400})
+  const {id}=await start()
   await assert.rejects(service.finish(ip,{id,inputs:[],score:10}),{status:400})
   await assert.rejects(service.finish(ip,{id,inputs:[]}),{status:400})
   await assert.rejects(service.finish(ip,{id,inputs:[]}),{status:410})
-  for(let i=0;i<35;i++)start()
-  assert.throws(start,{status:429})
-  assert.ok(service.start('another',{version:4,name:'Водитель'}).id)
+  for(let i=0;i<35;i++)await start()
+  await assert.rejects(start,{status:429})
+  assert.ok((await service.start('another',{version:9,pin:'0012',name:'Водитель'})).id)
 })
 
 test('both leaderboards expose at most five names and scores, ordered independently',async()=>{
@@ -46,15 +50,33 @@ test('both leaderboards expose at most five names and scores, ordered independen
   }
 })
 
-test('a long run can continue from a verified checkpoint, without a weekly finish', () => {
-  const {novayaIgra,shag,upravlyat,pregrada,KOMANDY,skorost} = require('../dist/src/delivery-game/igra')
-  const service=new DeliveryGameService({})
-  const {id,seed}=service.start('local',{version:4,name:'Дальнобой'})
+test('replay keeps the five-second oil timer and raw steering inputs across checkpoints', async () => {
+  const service=new DeliveryGameService({}, {signIn: async name=>name})
+  const {id}=await service.start('local',{version:9,pin:'0012',name:'Водитель'})
+  const race=service.races.get(id)
+  race.seed=8
+  race.created-=30000
+  const to=(frame,inputs=[])=>{
+    service.progress('local',{id,frame,inputs})
+    return service.races.get(id).game
+  }
+  assert.equal(to(886).maslo,300)
+  assert.equal(to(905,[[886,0]]).polosa,2)
+  assert.equal(to(1185,[[905,1]]).maslo,1)
+  assert.equal(to(1186).maslo,0)
+  assert.equal(to(1205,[[1186,0]]).polosa,0)
+})
+
+test('a long run can continue from a verified checkpoint, without a weekly finish', async () => {
+  const {novayaIgra,shag,upravlyat,pregrada,KOMANDY,skorost,predel,legkovaya,PROEZD} = require('../dist/src/delivery-game/igra')
+  const service=new DeliveryGameService({}, {signIn: async name=>name})
+  const {id,seed}=await service.start('local',{version:9,pin:'0012',name:'Дальнобой'})
   const game=novayaIgra(seed)
   const inputs=[]
   service.races.get(id).created-=1800000
   for(let n=0;n<60000;n++){
-    const target=game.plan.find(p=>!pregrada(p.vid)).polosa
+    const jam=game.probka
+    const target=jam ? (game.kadr-jam.start<PROEZD?game.cel:jam.put[jam.ryad]) : game.plan.find(p=>!pregrada(p.vid)).polosa
     if(target!==game.cel){
       const k=game.cel<target?'pravo':'levo'
       inputs.push([game.kadr,KOMANDY.indexOf(k)])
@@ -67,9 +89,16 @@ test('a long run can continue from a verified checkpoint, without a weekly finis
       const saved=service.races.get(id).game
       assert.equal(saved.km,game.km)
       assert.equal(saved.kofe,game.kofe)
+      assert.equal(saved.ochki,game.ochki)
+      assert.equal(saved.rashody,game.rashody)
+      assert.equal(saved.obezdy,game.obezdy)
       assert.equal(skorost(saved),skorost(game))
-      assert.ok(skorost(saved)<=68)
-      if(frame>=40*60 && saved.kofe && saved.baza>=17) assert.equal(skorost(saved),68)
+      assert.ok(skorost(saved)<=predel(saved))
+      assert.deepEqual(legkovaya(saved),legkovaya(game))
+      assert.deepEqual(saved.probka,game.probka)
+      if(frame%(240*60)===0) assert.equal(saved.probka.start,frame)
+      if(frame%(240*60)===120*60) assert.equal(legkovaya(saved).fraza,'мне надо!')
+      if(frame>=280*60) assert.equal(predel(saved),136)
     }
   }
   assert.ok(game.km>10*NEDELYA && !game.konec)
