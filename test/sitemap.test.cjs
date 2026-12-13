@@ -65,14 +65,16 @@ test('engineering URLs are unique, public, unfiltered and retain real timestamps
   const slug = 'elastichnye-krepleniya-podkranovyh-relsov';
   const path = '/catalog/' + slug + '/boltovye-prizhimy/product/sinchold-3124-15-42';
   assert.equal(new Set(engineeringPaths).size, engineeringPaths.length);
-  for (const url of engineeringPaths) assert.match(url, /^\/(?:atlas|chertezhi|catalog)(?:\/[a-z0-9-]+)*$/);
+  for (const url of engineeringPaths) assert.match(url, /^\/(?:atlas|chertezhi|catalog|prays|postavki|proizvodstvo|novosti|services)(?:\/[a-z0-9-]+)*$/);
   const empty = { findMany: async () => [] };
   const seo = new SeoService({
     category: empty, article: empty, normDocument: empty, service: empty,
     product: { findMany: async () => [{ slug: 'sinchold-3124-15-42', category: {slug}, subcategory: {slug:'boltovye-prizhimy'}, updatedAt:new Date('2026-03-01') }] },
   });
   const xml = await seo.sitemap();
-  for (const item of ['/chertezhi','/chertezhi/rels-r65','/chertezhi/krepleniya/a120','/atlas',path]) {
+  for (const item of ['/chertezhi','/chertezhi/rels-r65','/chertezhi/krepleniya/a120','/atlas',path,
+    '/postavki','/prays','/catalog/relsy-r65','/proizvodstvo','/proizvodstvo/bolty-i-shpilki',
+    '/novosti','/novosti/gost-34664-2026','/services/podbor-relsa-po-foto']) {
     assert.ok(engineeringPaths.includes(item));
     assert.equal(xml.split(item + '</loc>').length, 2);
   }
