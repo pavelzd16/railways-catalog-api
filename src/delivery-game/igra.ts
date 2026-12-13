@@ -14,8 +14,12 @@ export const NEDELYA = SUTKI * DNI.length;
 // Скорость прокрутки и интервалы между препятствиями заданы в игровых единицах.
 export const KM_NA_EDINICU = 7;
 export const HZ = 60;
-export const VERSIYA = 5;
+export const VERSIYA = 6;
 export const OBGON = 120 * HZ;
+export const PROBKA = 240 * HZ;
+export const ZVONOK = Math.round(1.5 * HZ);
+export const PROEZD = 7 * HZ;
+export const POVOROT = Math.round(1.8 * HZ);
 export const TRAFIK = 180 * HZ;
 export const VTOROY_RAZGON = 240 * HZ;
 export const KREYSERSKAYA = 17;
@@ -46,8 +50,25 @@ export const BONUSY = [
 export type Vid = (typeof PREGRADY)[number] | (typeof BONUSY)[number];
 export type Predmet = { km: number; polosa: number; vid: Vid; hod?: number };
 type Manevr = { start: number; polosa: number; bok: number; zapas: number };
+type Probka = {
+  start: number;
+  doTormozheniya: number;
+  put: number[];
+  ryad: number;
+  hod: number;
+  ozhidanie: number;
+  skorost: number;
+};
 export type Signal =
-  Vid | 'udar' | 'zashchita' | 'obgon' | 'pryzhok' | 'proigrysh' | 'etap';
+  | Vid
+  | 'udar'
+  | 'zashchita'
+  | 'obgon'
+  | 'pryzhok'
+  | 'proigrysh'
+  | 'etap'
+  | 'povorot'
+  | 'vyezd';
 
 export function pregrada(v: Vid) {
   return (PREGRADY as readonly string[]).includes(v);
@@ -129,6 +150,7 @@ export function novayaIgra(seed: number) {
     plan: trassa(seed),
     kadr: 0,
     manevr: null as Manevr | null,
+    probka: null as Probka | null,
     km: 0,
     baza: 0,
     polosa: 1,
@@ -163,6 +185,11 @@ export function vysota(g: Igra) {
 
 export function upravlyat(g: Igra, k: Komanda) {
   if (g.konec) return;
+  if (
+    g.probka &&
+    (g.kadr - g.probka.start < PROEZD || (k !== 'levo' && k !== 'pravo'))
+  )
+    return;
   if (k === 'levo') g.cel = Math.max(0, g.cel - 1);
   if (k === 'pravo') g.cel = Math.min(2, g.cel + 1);
   if (k === 'gaz') {
@@ -193,6 +220,7 @@ export function temp(g: Igra) {
 }
 
 export function skorost(g: Igra) {
+  if (g.probka) return g.probka.skorost;
   const k = temp(g);
   const max = predel(g);
   return g.baza >= max / k ? max : g.baza * k;
@@ -313,17 +341,12 @@ export function legkovaya(g: Igra) {
 }
 
 function obgon(g: Igra, signal?: (s: Signal) => void) {
-  if (g.kadr % OBGON === 0) {
+  // В конце каждой четвёртой минуты легковушка успевает уйти до затора.
+  if (g.kadr % PROBKA === OBGON || (g.kadr + VYEZD) % PROBKA === 0) {
     const polosa = Math.round(g.polosa);
-    const bok = polosa === 1 ? ((g.kadr / OBGON) % 2 ? -1 : 1) : 1 - polosa;
+    const bok =
+      polosa === 1 ? (Math.round(g.kadr / OBGON) % 2 ? -1 : 1) : 1 - polosa;
     g.manevr = { start: g.kadr, polosa, bok, zapas: 0 };
-    if (g.kadr === VTOROY_RAZGON) {
-      // Пока дорога свободна для обгона, расширяем интервалы и на текущей неделе.
-      g.plan = [];
-      for (let w = Math.floor(g.km / NEDELYA); w < g.weeks; w++) {
-        g.plan.push(...trassa(g.seed, w, g.kadr).filter((p) => p.km > g.km));
-      }
-    }
   }
   const m = g.manevr;
   if (!m) return;
@@ -347,7 +370,68 @@ function obgon(g: Igra, signal?: (s: Signal) => void) {
 }
 
 export const dorogaSvobodna = (g: Igra) =>
-  !!g.manevr && g.kadr - g.manevr.start < OBEZD;
+  !!g.manevr &&
+  (g.kadr - g.manevr.start < OBEZD || (g.manevr.start + VYEZD) % PROBKA === 0);
+
+function nachatProbku(g: Igra) {
+  const polosa = Math.round(g.polosa);
+  const bok = ((g.seed + g.kadr / PROBKA) % 2) * 2;
+  const put =
+    polosa === 1 ? [bok, 1, 2 - bok, 1, bok] : [1, bok, 1, 2 - bok, 1];
+  const doTormozheniya = skorost(g);
+  g.probka = {
+    start: g.kadr,
+    doTormozheniya,
+    put,
+    ryad: 0,
+    hod: 0,
+    ozhidanie: 0,
+    skorost: doTormozheniya,
+  };
+  g.cel = polosa;
+  g.manevr = null;
+  g.nitro = g.gaz = g.krylya = g.pryzhok = g.tormoz = 0;
+  // На следующем участке между рядами уже есть запас для разгона до ×8.
+  if (g.kadr === VTOROY_RAZGON) {
+    g.plan = [];
+    for (let w = Math.floor(g.km / NEDELYA); w < g.weeks; w++) {
+      g.plan.push(...trassa(g.seed, w, g.kadr).filter((p) => p.km > g.km));
+    }
+  }
+}
+
+function proehatProbku(g: Igra, p: Probka, signal?: (s: Signal) => void) {
+  const t = g.kadr - p.start;
+  if (t < PROEZD) {
+    p.skorost = p.doTormozheniya * (1 - plavno(t / ZVONOK));
+    return;
+  }
+  const vProeme = Math.abs(g.polosa - p.put[p.ryad]) < 0.35;
+  // У закрытой полосы останавливаемся. Защита спасает от удара, но не пропускает сквозь машины.
+  if (!vProeme && p.hod >= (POVOROT * 2) / 3) {
+    p.skorost = 0;
+    p.ozhidanie++;
+    if ((p.hod + p.ozhidanie) % POVOROT === 0) {
+      const s = vstrecha(g, 'avto');
+      signal?.(s);
+    }
+    return;
+  }
+  p.skorost = (28 * HZ) / POVOROT;
+  p.hod++;
+  if (p.hod < POVOROT) return;
+  p.ryad++;
+  p.hod = p.ozhidanie = 0;
+  if (p.ryad < p.put.length) {
+    signal?.('povorot');
+    return;
+  }
+  g.baza = p.skorost / temp(g);
+  g.probka = null;
+  const granica = g.km + predel(g) * KM_NA_EDINICU * 1.1;
+  g.plan = g.plan.filter((item) => item.vid === 'kofe' || item.km > granica);
+  signal?.('vyezd');
+}
 
 /** Один шаг заезда. Таймеры заданы в кадрах по 1/60 секунды. */
 export function shag(g: Igra, signal?: (s: Signal) => void) {
@@ -366,6 +450,7 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
   ] as const) {
     if (g[key]) g[key]--;
   }
+  if (g.kadr % PROBKA === 0) nachatProbku(g);
   const cel = g.udar
     ? 6
     : g.tormoz
@@ -380,8 +465,9 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
   const baza = Math.min(limit, g.baza);
   g.baza = Math.min(limit, baza + Math.max(-1.25, Math.min(0.38, cel - baza)));
   // На высокой скорости оставляем возможность перестроиться между соседними рядами.
-  const shagVbok = 0.075 * Math.sqrt(temp(g));
+  const shagVbok = g.probka ? 0.085 : 0.075 * Math.sqrt(temp(g));
   g.polosa += Math.max(-shagVbok, Math.min(shagVbok, g.cel - g.polosa));
+  if (g.probka) proehatProbku(g, g.probka, signal);
   g.km += (skorost(g) * KM_NA_EDINICU) / HZ;
   // Подгружаем трассу за горизонт, не сбрасывая жизни, очки и активные бонусы.
   if (g.km >= g.weeks * NEDELYA - 2 * SUTKI) {
@@ -394,7 +480,7 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
     g.etap = g.den < 2 ? 0 : g.den < 5 ? 1 : 2;
     signal?.('etap');
   }
-  obgon(g, signal);
+  if (!g.probka) obgon(g, signal);
   // Машина может чуть раньше или позже пересечь ряд. Проверяем каждую отдельно.
   let novyyKofe = false;
   for (
@@ -407,6 +493,7 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
       continue;
     }
     g.plan.splice(i, 1);
+    if (g.probka) continue;
     if (dorogaSvobodna(g) && p.vid !== 'kofe') continue;
     if (p.vid === 'moneta' && (g.magnit || g.krylya)) {
       signal?.('moneta');
