@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { DeliveryGameService, replay } = require('../dist/src/delivery-game/delivery-game.service')
 const { NEDELYA, SUTKI, imyaIgroka } = require('../dist/src/delivery-game/igra')
 
-test('Rally v7 replays a known run, including Monday coffee, identically to the client', () => {
+test('Rally v8 replays a known run, including Monday coffee, identically to the client', () => {
   assert.equal(NEDELYA, 10500)
   assert.equal(SUTKI, 1500)
   assert.deepEqual(replay(42, [], 30000), {score:7908,km:6608})
@@ -18,17 +18,17 @@ test('the name is public, so contact details and markup cannot be entered', () =
 })
 
 test('a session is single-use, cannot submit raw scores or replay immediately', async () => {
-  const service = new DeliveryGameService({})
+  const service = new DeliveryGameService({}, {signIn: async name=>name})
   const ip='test'
-  const start = () => service.start(ip,{version:7,name:'Водитель'})
-  assert.throws(()=>service.start(ip,{version:6,name:'Водитель'}),{status:400})
-  const {id}=start()
+  const start = () => service.start(ip,{version:8,pin:'0012',name:'Водитель'})
+  await assert.rejects(service.start(ip,{version:7,pin:'0012',name:'Водитель'}),{status:400})
+  const {id}=await start()
   await assert.rejects(service.finish(ip,{id,inputs:[],score:10}),{status:400})
   await assert.rejects(service.finish(ip,{id,inputs:[]}),{status:400})
   await assert.rejects(service.finish(ip,{id,inputs:[]}),{status:410})
-  for(let i=0;i<35;i++)start()
-  assert.throws(start,{status:429})
-  assert.ok(service.start('another',{version:7,name:'Водитель'}).id)
+  for(let i=0;i<35;i++)await start()
+  await assert.rejects(start,{status:429})
+  assert.ok((await service.start('another',{version:8,pin:'0012',name:'Водитель'})).id)
 })
 
 test('both leaderboards expose at most five names and scores, ordered independently',async()=>{
@@ -46,9 +46,9 @@ test('both leaderboards expose at most five names and scores, ordered independen
   }
 })
 
-test('replay keeps the five-second oil timer and raw steering inputs across checkpoints', () => {
-  const service=new DeliveryGameService({})
-  const {id}=service.start('local',{version:7,name:'Водитель'})
+test('replay keeps the five-second oil timer and raw steering inputs across checkpoints', async () => {
+  const service=new DeliveryGameService({}, {signIn: async name=>name})
+  const {id}=await service.start('local',{version:8,pin:'0012',name:'Водитель'})
   const race=service.races.get(id)
   race.seed=8
   race.created-=30000
@@ -63,10 +63,10 @@ test('replay keeps the five-second oil timer and raw steering inputs across chec
   assert.equal(to(1170,[[1151,0]]).polosa,0)
 })
 
-test('a long run can continue from a verified checkpoint, without a weekly finish', () => {
+test('a long run can continue from a verified checkpoint, without a weekly finish', async () => {
   const {novayaIgra,shag,upravlyat,pregrada,KOMANDY,skorost,predel,legkovaya,PROEZD} = require('../dist/src/delivery-game/igra')
-  const service=new DeliveryGameService({})
-  const {id,seed}=service.start('local',{version:7,name:'Дальнобой'})
+  const service=new DeliveryGameService({}, {signIn: async name=>name})
+  const {id,seed}=await service.start('local',{version:8,pin:'0012',name:'Дальнобой'})
   const game=novayaIgra(seed)
   const inputs=[]
   service.races.get(id).created-=1800000

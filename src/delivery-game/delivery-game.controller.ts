@@ -12,6 +12,7 @@ export class DeliveryGameController {
   }
 
   @Post('start')
+  @Header('Cache-Control', 'no-store')
   start(@Ip() ip: string, @Body() body: unknown) {
     return this.game.start(ip, body);
   }
