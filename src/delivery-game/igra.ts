@@ -14,7 +14,7 @@ export const NEDELYA = SUTKI * DNI.length;
 // Скорость прокрутки и интервалы между препятствиями заданы в игровых единицах.
 export const KM_NA_EDINICU = 7;
 export const HZ = 60;
-export const VERSIYA = 7;
+export const VERSIYA = 8;
 export const OBGON = 120 * HZ;
 export const PROBKA = 240 * HZ;
 export const ZVONOK = Math.round(1.5 * HZ);

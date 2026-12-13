@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { randomInt, randomUUID } from 'node:crypto';
 import { PrismaService } from 'prisma/prisma.service';
+import { playerKey, PlayerPinService } from './player-pin.service';
 import {
   HZ,
   type Igra,
@@ -88,7 +89,10 @@ export function replay(
 
 @Injectable()
 export class DeliveryGameService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly players: PlayerPinService,
+  ) {}
   private readonly races = new Map<string, Session>();
   private readonly limits = new Map<string, { until: number; count: number }>();
 
@@ -105,18 +109,26 @@ export class DeliveryGameService {
     this.limits.set(ip, { count: 1, until: now + 60_000 });
   }
 
-  start(ip: string, body: unknown) {
-    const created = Date.now();
-    this.limit(ip, created);
+  async start(ip: string, body: unknown) {
+    this.limit(ip, Date.now());
     if (
       !object(body) ||
       body.version !== VERSIYA ||
       typeof body.name !== 'string' ||
-      body.name.length > 40
+      body.name.length > 40 ||
+      typeof body.pin !== 'string' ||
+      !/^[0-9]{4}$/.test(body.pin) ||
+      (body.register !== undefined && typeof body.register !== 'boolean')
     )
       invalid();
-    const name = imyaIgroka(body.name);
-    if (!name) invalid();
+    const nick = imyaIgroka(body.name);
+    if (!nick) invalid();
+    const name = await this.players.signIn(
+      nick,
+      body.pin,
+      body.register === true,
+    );
+    const created = Date.now();
     for (const [id, race] of this.races) {
       if (created - race.touched > TTL) this.races.delete(id);
       else break;
@@ -125,7 +137,7 @@ export class DeliveryGameService {
     const id = randomUUID();
     const seed = randomInt(0, 0x100000000);
     this.races.set(id, { seed, name, created, touched: created });
-    return { id, seed };
+    return { id, seed, name };
   }
 
   private take(id: string, now: number) {
@@ -169,7 +181,7 @@ export class DeliveryGameService {
       now - race.created,
       race.game,
     );
-    const key = race.name.toLowerCase().replace(/ё/g, 'е');
+    const key = playerKey(race.name);
     // Слабый результат и повтор того же рекорда не меняют дату личного лучшего.
     const changed = await this.db.$executeRaw`
       INSERT INTO "DeliveryRecord" ("playerKey", "name", "score", "km")
