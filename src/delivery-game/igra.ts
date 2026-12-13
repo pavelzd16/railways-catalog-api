@@ -14,7 +14,7 @@ export const NEDELYA = SUTKI * DNI.length;
 // Скорость прокрутки и интервалы между препятствиями заданы в игровых единицах.
 export const KM_NA_EDINICU = 7;
 export const HZ = 60;
-export const VERSIYA = 6;
+export const VERSIYA = 7;
 export const OBGON = 120 * HZ;
 export const PROBKA = 240 * HZ;
 export const ZVONOK = Math.round(1.5 * HZ);
@@ -29,6 +29,7 @@ const SHAG_RYADOV = Math.ceil(MAKS_SKOROST * 0.6);
 export const RAZGON = 40;
 export const KOFE = 30;
 export const SCHIT_KOFE = 10;
+export const MASLO = 5;
 export const KOMANDY = ['levo', 'pravo', 'gaz', 'tormoz', 'pryzhok'] as const;
 export type Komanda = (typeof KOMANDY)[number];
 export const PREGRADY = [
@@ -143,11 +144,21 @@ function trassa(seed: number, week = 0, kadr = 0) {
   return plan.sort((a, b) => a.km - b.km);
 }
 
+function dobavitUchastok(g: Igra, week: number) {
+  for (const p of trassa(g.seed, week, g.kadr)) {
+    if (p.km <= g.km) continue;
+    // Считаем и первые крылья недели, и обычные бонусы. Расстановка машин не меняется.
+    if (p.vid === 'krylya' && ++g.nomerKrylev % 3 !== 0) p.vid = 'moneta';
+    g.plan.push(p);
+  }
+}
+
 export function novayaIgra(seed: number) {
-  return {
+  const g = {
     seed,
     weeks: 1,
-    plan: trassa(seed),
+    plan: [] as Predmet[],
+    nomerKrylev: 0,
     kadr: 0,
     manevr: null as Manevr | null,
     probka: null as Probka | null,
@@ -165,6 +176,7 @@ export function novayaIgra(seed: number) {
     prolety: 0,
     gaz: 0,
     tormoz: 0,
+    maslo: 0,
     udar: 0,
     zashchita: 0,
     nitro: 0,
@@ -175,6 +187,8 @@ export function novayaIgra(seed: number) {
     schit: false,
     konec: false,
   };
+  dobavitUchastok(g, 0);
+  return g;
 }
 export type Igra = ReturnType<typeof novayaIgra>;
 
@@ -183,8 +197,14 @@ export function vysota(g: Igra) {
   return g.pryzhok ? Math.sin((Math.PI * g.pryzhok) / 66) * 0.68 : 0;
 }
 
-export function upravlyat(g: Igra, k: Komanda) {
+export function deystvie(k: Komanda, maslo: number): Komanda {
+  if (!maslo) return k;
+  return k === 'levo' ? 'pravo' : k === 'pravo' ? 'levo' : k;
+}
+
+export function upravlyat(g: Igra, knopka: Komanda) {
   if (g.konec) return;
+  const k = deystvie(knopka, g.maslo);
   if (
     g.probka &&
     (g.kadr - g.probka.start < PROEZD || (k !== 'levo' && k !== 'pravo'))
@@ -251,6 +271,7 @@ function vstrecha(g: Igra, v: Vid): Signal {
     g.baza = 5;
     if (v === 'maslo') {
       g.tormoz = 95;
+      g.maslo = MASLO * HZ;
       return v;
     }
     g.zhizni--;
@@ -395,7 +416,7 @@ function nachatProbku(g: Igra) {
   if (g.kadr === VTOROY_RAZGON) {
     g.plan = [];
     for (let w = Math.floor(g.km / NEDELYA); w < g.weeks; w++) {
-      g.plan.push(...trassa(g.seed, w, g.kadr).filter((p) => p.km > g.km));
+      dobavitUchastok(g, w);
     }
   }
 }
@@ -440,6 +461,7 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
   for (const key of [
     'gaz',
     'tormoz',
+    'maslo',
     'udar',
     'zashchita',
     'krylya',
@@ -471,7 +493,7 @@ export function shag(g: Igra, signal?: (s: Signal) => void) {
   g.km += (skorost(g) * KM_NA_EDINICU) / HZ;
   // Подгружаем трассу за горизонт, не сбрасывая жизни, очки и активные бонусы.
   if (g.km >= g.weeks * NEDELYA - 2 * SUTKI) {
-    g.plan.push(...trassa(g.seed, g.weeks, g.kadr));
+    dobavitUchastok(g, g.weeks);
     g.weeks++;
   }
   const den = Math.floor(g.km / SUTKI) % DNI.length;

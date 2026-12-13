@@ -3,10 +3,10 @@ const assert = require('node:assert/strict')
 const { DeliveryGameService, replay } = require('../dist/src/delivery-game/delivery-game.service')
 const { NEDELYA, SUTKI, imyaIgroka } = require('../dist/src/delivery-game/igra')
 
-test('Rally v6 replays a known run, including Monday coffee, identically to the client', () => {
+test('Rally v7 replays a known run, including Monday coffee, identically to the client', () => {
   assert.equal(NEDELYA, 10500)
   assert.equal(SUTKI, 1500)
-  assert.deepEqual(replay(42, [], 30000), {score:7983,km:6608})
+  assert.deepEqual(replay(42, [], 30000), {score:7908,km:6608})
   assert.throws(() => replay(42, [], 1000), {status:400})
   for (const log of [null, [[1,-1]], [[0,0],[0.2,0]], [[120,0],[15,0]], [[10111,0]], Array(1201).fill([10,1])])
     assert.throws(() => replay(42,log,300000), {status:400})
@@ -20,15 +20,15 @@ test('the name is public, so contact details and markup cannot be entered', () =
 test('a session is single-use, cannot submit raw scores or replay immediately', async () => {
   const service = new DeliveryGameService({})
   const ip='test'
-  const start = () => service.start(ip,{version:6,name:'Водитель'})
-  assert.throws(()=>service.start(ip,{version:5,name:'Водитель'}),{status:400})
+  const start = () => service.start(ip,{version:7,name:'Водитель'})
+  assert.throws(()=>service.start(ip,{version:6,name:'Водитель'}),{status:400})
   const {id}=start()
   await assert.rejects(service.finish(ip,{id,inputs:[],score:10}),{status:400})
   await assert.rejects(service.finish(ip,{id,inputs:[]}),{status:400})
   await assert.rejects(service.finish(ip,{id,inputs:[]}),{status:410})
   for(let i=0;i<35;i++)start()
   assert.throws(start,{status:429})
-  assert.ok(service.start('another',{version:6,name:'Водитель'}).id)
+  assert.ok(service.start('another',{version:7,name:'Водитель'}).id)
 })
 
 test('both leaderboards expose at most five names and scores, ordered independently',async()=>{
@@ -46,10 +46,27 @@ test('both leaderboards expose at most five names and scores, ordered independen
   }
 })
 
+test('replay keeps the five-second oil timer and raw steering inputs across checkpoints', () => {
+  const service=new DeliveryGameService({})
+  const {id}=service.start('local',{version:7,name:'Водитель'})
+  const race=service.races.get(id)
+  race.seed=8
+  race.created-=30000
+  const to=(frame,inputs=[])=>{
+    service.progress('local',{id,frame,inputs})
+    return service.races.get(id).game
+  }
+  assert.equal(to(851).maslo,300)
+  assert.equal(to(870,[[851,0]]).polosa,2)
+  assert.equal(to(1150,[[870,1]]).maslo,1)
+  assert.equal(to(1151).maslo,0)
+  assert.equal(to(1170,[[1151,0]]).polosa,0)
+})
+
 test('a long run can continue from a verified checkpoint, without a weekly finish', () => {
   const {novayaIgra,shag,upravlyat,pregrada,KOMANDY,skorost,predel,legkovaya,PROEZD} = require('../dist/src/delivery-game/igra')
   const service=new DeliveryGameService({})
-  const {id,seed}=service.start('local',{version:6,name:'Дальнобой'})
+  const {id,seed}=service.start('local',{version:7,name:'Дальнобой'})
   const game=novayaIgra(seed)
   const inputs=[]
   service.races.get(id).created-=1800000
