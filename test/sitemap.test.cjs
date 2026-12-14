@@ -73,6 +73,7 @@ test('engineering URLs are unique, public, unfiltered and retain real timestamps
   });
   const xml = await seo.sitemap();
   for (const item of ['/chertezhi','/chertezhi/rels-r65','/chertezhi/krepleniya/a120','/atlas',path,
+    ...['s20','s24','s30','s31','s33','s41a','s49','uic54'].map(code => '/chertezhi/rels-' + code),
     '/postavki','/prays','/catalog/relsy-r65','/proizvodstvo','/proizvodstvo/bolty-i-shpilki',
     '/novosti','/novosti/gost-34664-2026','/services/podbor-relsa-po-foto']) {
     assert.ok(engineeringPaths.includes(item));
