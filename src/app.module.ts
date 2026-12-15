@@ -14,6 +14,7 @@ import { ChatModule } from './chat/chat.module';
 import { ArticleModule } from './article/article.module';
 import { NormativModule } from './normativ/normativ.module';
 import { NewsCommentsModule } from './news-comments/news-comments.module';
+import { SuppliesModule } from './supplies/supplies.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { NewsCommentsModule } from './news-comments/news-comments.module';
     ArticleModule,
     NormativModule,
     NewsCommentsModule,
+    SuppliesModule,
   ],
   controllers: [],
   providers: [],

@@ -322,6 +322,23 @@ model DeliveryPlayer {
   failures  DateTime[] @default([]) @db.Timestamptz(3)
 }
 
+enum SupplyStatus {
+  draft
+  published
+}
+
+model Supply {
+  id          String       @id @default(cuid())
+  title       String
+  description String
+  photos      Json
+  status      SupplyStatus @default(draft)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([status, createdAt])
+}
+
 model DeliveryRecord {
   playerKey String   @id @db.VarChar(16)
   name      String   @db.VarChar(16)
