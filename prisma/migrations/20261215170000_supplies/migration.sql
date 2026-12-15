@@ -14,7 +14,7 @@ CREATE TABLE "Supply" (
 CREATE INDEX "Supply_status_createdAt_idx" ON "Supply"("status", "createdAt");
 
 -- Первая поставка редактируется в админке наравне со всеми последующими.
-INSERT INTO "Supply" ("id", "title", "description", "photos", "status", "updatedAt")
+INSERT INTO "Supply" ("id", "title", "description", "photos", "status", "createdAt", "updatedAt")
 VALUES (
     'r24-ulyanovsk',
     'Доставка Рельс Р24 из Зеленодольска в Ульяновск за 2 дня',
@@ -32,5 +32,6 @@ VALUES (
       {"src":"/photo/postavki/r24-ulyanovsk/relsy-r24.jpg","alt":"Рельсы Р24 в машине перед отправкой в Ульяновск"}
     ]',
     'published',
-    CURRENT_TIMESTAMP
+    CURRENT_TIMESTAMP AT TIME ZONE 'UTC',
+    CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
 );
