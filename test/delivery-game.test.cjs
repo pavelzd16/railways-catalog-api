@@ -25,13 +25,13 @@ test('a session is single-use, cannot submit raw scores or replay immediately', 
   const service = new DeliveryGameService({})
   const ip='test'
   const start = () => service.start(ip,{version:9})
-  await assert.rejects(service.start(ip,{version:8}),{status:400})
+  assert.throws(() => service.start(ip,{version:8}),{status:400})
   const {id}=await start()
   await assert.rejects(service.finish(ip,{id,inputs:[],score:10}),{status:400})
   await assert.rejects(service.finish(ip,{id,inputs:[]}),{status:400})
   await assert.rejects(service.finish(ip,{id,inputs:[]}),{status:410})
   for(let i=0;i<35;i++)await start()
-  await assert.rejects(start,{status:429})
+  assert.throws(start,{status:429})
   assert.ok((await service.start('another',{version:9})).id)
 })
 

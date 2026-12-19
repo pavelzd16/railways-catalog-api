@@ -108,7 +108,7 @@ export class DeliveryGameService {
     this.limits.set(ip, { count: 1, until: now + 60_000 });
   }
 
-  async start(ip: string, body: unknown) {
+  start(ip: string, body: unknown) {
     this.limit(ip, Date.now());
     if (
       !object(body) ||
