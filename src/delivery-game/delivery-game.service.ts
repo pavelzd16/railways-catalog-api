@@ -7,7 +7,6 @@ import {
 } from '@nestjs/common';
 import { randomInt, randomUUID } from 'node:crypto';
 import { PrismaService } from 'prisma/prisma.service';
-import { playerKey, PlayerPinService } from './player-pin.service';
 import {
   HZ,
   type Igra,
@@ -23,7 +22,6 @@ import {
 
 type Session = {
   seed: number;
-  name: string;
   created: number;
   touched: number;
   game?: Igra;
@@ -89,10 +87,11 @@ export function replay(
 
 @Injectable()
 export class DeliveryGameService {
-  constructor(
-    private readonly db: PrismaService,
-    private readonly players: PlayerPinService,
-  ) {}
+  constructor(private readonly db: PrismaService) {}
+  private readonly pending = new Map<
+    string,
+    { score: number; km: number; expires: number }
+  >();
   private readonly races = new Map<string, Session>();
   private readonly limits = new Map<string, { until: number; count: number }>();
 
@@ -114,30 +113,24 @@ export class DeliveryGameService {
     if (
       !object(body) ||
       body.version !== VERSIYA ||
-      typeof body.name !== 'string' ||
-      body.name.length > 40 ||
-      typeof body.pin !== 'string' ||
-      !/^[0-9]{4}$/.test(body.pin) ||
-      (body.register !== undefined && typeof body.register !== 'boolean')
+      Object.keys(body).length !== 1
     )
       invalid();
-    const nick = imyaIgroka(body.name);
-    if (!nick) invalid();
-    const name = await this.players.signIn(
-      nick,
-      body.pin,
-      body.register === true,
-    );
     const created = Date.now();
+    for (const [id, result] of this.pending) {
+      if (result.expires > created) break;
+      this.pending.delete(id);
+    }
     for (const [id, race] of this.races) {
       if (created - race.touched > TTL) this.races.delete(id);
       else break;
     }
-    if (this.races.size >= 5000) throw new ServiceUnavailableException();
+    if (this.races.size + this.pending.size >= 5000)
+      throw new ServiceUnavailableException();
     const id = randomUUID();
     const seed = randomInt(0, 0x100000000);
-    this.races.set(id, { seed, name, created, touched: created });
-    return { id, seed, name };
+    this.races.set(id, { seed, created, touched: created });
+    return { id, seed };
   }
 
   private take(id: string, now: number) {
@@ -181,15 +174,47 @@ export class DeliveryGameService {
       now - race.created,
       race.game,
     );
-    const key = playerKey(race.name);
-    // Слабый результат и повтор того же рекорда не меняют дату личного лучшего.
-    const changed = await this.db.$executeRaw`
-      INSERT INTO "DeliveryRecord" ("playerKey", "name", "score", "km")
-      VALUES (${key}, ${race.name}, ${score}, ${km})
-      ON CONFLICT ("playerKey") DO UPDATE SET "score" = EXCLUDED."score",
-        "name" = EXCLUDED."name", "km" = EXCLUDED."km", "reachedAt" = CURRENT_TIMESTAMP
-      WHERE EXCLUDED."score" > "DeliveryRecord"."score"`;
-    return { improved: changed === 1, score, ...(await this.records()) };
+    const table = await this.records();
+    const improved = score > (table.best[0]?.score ?? 0);
+    if (improved) this.pending.set(body.id, { score, km, expires: now + TTL });
+    return { improved, score, ...table };
+  }
+
+  async save(ip: string, body: unknown) {
+    const now = Date.now();
+    this.limit(ip, now);
+    if (
+      !object(body) ||
+      typeof body.id !== 'string' ||
+      typeof body.name !== 'string' ||
+      body.name.length > 40 ||
+      Object.keys(body).length !== 2
+    )
+      invalid();
+    const name = imyaIgroka(body.name);
+    if (!name) invalid();
+    const result = this.pending.get(body.id);
+    if (!result || now >= result.expires)
+      throw new GoneException('Результат недоступен');
+    const key = name.toLowerCase().replace(/ё/g, 'е');
+    const saved = await this.db.$transaction(async (tx) => {
+      // Пока игрок вводит имя, другой рейс может установить новый рекорд.
+      await tx.$executeRaw`LOCK TABLE "DeliveryRecord" IN SHARE ROW EXCLUSIVE MODE`;
+      const best = await tx.deliveryRecord.findFirst({
+        orderBy: { score: 'desc' },
+        select: { score: true },
+      });
+      if (result.score <= (best?.score ?? 0)) return false;
+      const data = { name, score: result.score, km: result.km };
+      await tx.deliveryRecord.upsert({
+        where: { playerKey: key },
+        create: { playerKey: key, ...data },
+        update: { ...data, reachedAt: new Date() },
+      });
+      return true;
+    });
+    this.pending.delete(body.id);
+    return { saved, ...(await this.records()) };
   }
 
   async records() {
