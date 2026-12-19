@@ -314,14 +314,6 @@ model ChatMessage {
   @@index([notificationDueAt])
 }
 
-model DeliveryPlayer {
-  playerKey String     @id @db.VarChar(16)
-  name      String     @db.VarChar(16)
-  pinSalt   Bytes
-  pinHash   Bytes
-  failures  DateTime[] @default([]) @db.Timestamptz(3)
-}
-
 enum SupplyStatus {
   draft
   published

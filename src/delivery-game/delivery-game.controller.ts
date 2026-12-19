@@ -26,4 +26,9 @@ export class DeliveryGameController {
   finish(@Ip() ip: string, @Body() body: unknown) {
     return this.game.finish(ip, body);
   }
+
+  @Post('save')
+  save(@Ip() ip: string, @Body() body: unknown) {
+    return this.game.save(ip, body);
+  }
 }
