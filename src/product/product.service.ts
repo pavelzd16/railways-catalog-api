@@ -15,6 +15,7 @@ import { ProductRdo } from './rdo/product.rdo';
 import { ProductDetailRdo } from './rdo/product-detail.rdo';
 import { normDocsForGost } from 'src/normativ/norm-code';
 import { ProductsRdo } from './rdo/products.rdo';
+import { normalizeStandards, standardSources } from './standard-search';
 import { FileService } from 'src/file/file.service';
 import { ProductUpdateInput } from 'generated/prisma/models';
 import type {
@@ -168,7 +169,11 @@ export class ProductService {
     }
 
     if (query.gost?.trim()) {
-      where.gost = { contains: query.gost.trim(), mode: 'insensitive' };
+      const code = normalizeStandards(query.gost);
+      where.OR = [
+        ...standardSources(code),
+        { title: { contains: code, mode: 'insensitive' } },
+      ];
     }
 
     if (query.priceMin !== undefined || query.priceMax !== undefined) {
@@ -188,8 +193,7 @@ export class ProductService {
 
     // Каждое слово запроса ищется отдельно и где угодно — в названии, артикуле, ГОСТе или словах для поиска:
     // «рельс р18» находит «Узкоколейные рельсы Р-18», если «р18» вписано в descriptionTags.
-    const searchWords = (query.search ?? '')
-      .trim()
+    const searchWords = normalizeStandards(query.search ?? '')
       .split(/\s+/)
       .filter(Boolean)
       .slice(0, 10);
@@ -198,7 +202,9 @@ export class ProductService {
         OR: [
           { title: { contains: word, mode: 'insensitive' } },
           { sku: { contains: word, mode: 'insensitive' } },
-          { gost: { contains: word, mode: 'insensitive' } },
+          ...(/^\d+(?:\.\d+)*(?:-\d+)?$/.test(word)
+            ? standardSources(word)
+            : [{ gost: { contains: word, mode: 'insensitive' as const } }]),
           { descriptionTags: { contains: word, mode: 'insensitive' } },
         ],
       }),
