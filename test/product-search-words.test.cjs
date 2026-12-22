@@ -12,9 +12,9 @@ function matches(product, where) {
       return String(product[key] ?? '').toLowerCase().includes(condition.contains.toLowerCase());
     }
     if (key === 'specs') {
-      const { id, value } = condition.some;
-      return product.specs.some((spec) => spec.id === id && spec.value === value);
+      return product.specs.some((spec) => matches(spec, condition.some));
     }
+    if (typeof condition === 'string') return product[key] === condition;
     throw new Error(`условие ${key} в тесте не поддержано`);
   });
 }
@@ -60,4 +60,21 @@ test('каждое слово обязательно: лишнее слово, �
 test('пустой запрос не фильтрует, поиск складывается с фильтром по характеристике', async () => {
   assert.deepEqual(await found('   '), ['klemma', 'petushok', 'r18']);
   assert.deepEqual(await found('р18', { s1: 'новые' }), ['r18']);
+});
+
+test('поиск и фильтр ГОСТ находят прежнюю редакцию из характеристик и сохраняют остальные ограничения', async () => {
+  const { service } = setup([...products, {
+    ...base, id: 'rail', title: 'Рельсы Р65', gost: 'ГОСТ Р 51685-2022',
+    specs: [{id: 'g', label: 'Стандарт', value: 'ГОСТ Р 51685-2013 (заменён на ГОСТ Р 51685-2022)'}],
+    description: 'В документации встречается ГОСТ Р 51685-2000.',
+  }]);
+  for (const q of ['51685-2013', 'ГОСТ Р 51685–2013', 'гост р 51685 - 2022', '51685-2000','51685']) {
+    for (const args of [query(q),query('рельс', {gost:q})]) {
+      const result = await service.findAll(args);
+      assert.deepEqual(result.items.map(p=>p.id), ['rail']);
+      assert.equal(result.pagination.total, 1);
+    }
+  }
+  assert.equal((await service.findAll(query('клемма', {gost:'51685-2013'}))).items.length,0);
+  assert.equal((await service.findAll(query('Р65 ГОСТ Р 51685-2013'))).items.length,1);
 });
