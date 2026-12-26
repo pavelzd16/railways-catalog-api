@@ -18,8 +18,13 @@ export interface Letter {
 }
 
 interface Client {
-  name: string;
-  phone: string;
+  name: string | null;
+  phone: string | null;
+  preferredContact?: string | null;
+  quantity?: number | null;
+  quantityUnit?: string | null;
+  sourcePage?: string | null;
+  sourceForm?: string | null;
   email?: string | null;
   address?: string | null;
   comment?: string | null;
@@ -66,15 +71,22 @@ function money(value: number): string {
 }
 
 function subject(what: string, client: Client): string {
-  return oneLine(`${SUBJECT_TAG} ${what} — ${client.name}, ${client.phone}`);
+  return oneLine(
+    `${SUBJECT_TAG} ${what} — ${[client.name, client.phone || client.email].filter(Boolean).join(', ')}`,
+  );
 }
 
 function clientRows(client: Client): [string, string, string?][] {
-  const phoneHref = `tel:${client.phone.replace(/[^\d+]/g, '')}`;
-  const rows: [string, string, string?][] = [
-    ['Клиент', client.name],
-    ['Телефон', client.phone, phoneHref],
-  ];
+  const phoneHref = `tel:${client.phone?.replace(/[^\d+]/g, '')}`;
+  const rows: [string, string, string?][] = [];
+  if (client.name) rows.push(['Клиент', client.name]);
+  if (client.phone) rows.push(['Телефон', client.phone, phoneHref]);
+  if (client.preferredContact)
+    rows.push(['Способ связи', client.preferredContact]);
+  if (client.quantity)
+    rows.push(['Количество', client.quantity + ' ' + client.quantityUnit]);
+  if (client.sourceForm) rows.push(['Форма', client.sourceForm]);
+  if (client.sourcePage) rows.push(['Страница', client.sourcePage]);
   if (client.email)
     rows.push(['Почта', client.email, `mailto:${client.email}`]);
   if (client.address) rows.push(['Адрес доставки', client.address]);

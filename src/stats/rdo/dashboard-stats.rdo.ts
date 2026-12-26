@@ -25,10 +25,16 @@ export class RecentRequestRdo {
   id!: string;
 
   @Expose()
-  name!: string;
+  name!: string | null;
 
   @Expose()
-  phone!: string;
+  phone!: string | null;
+
+  @Expose()
+  email!: string | null;
+
+  @Expose()
+  sourceForm!: string | null;
 
   @Expose()
   serviceTitle?: string;

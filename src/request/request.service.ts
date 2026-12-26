@@ -1,4 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  sameSubmission,
+  submissionHash,
+  uniqueConflict,
+} from '../common/submission';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import { buildPagination } from 'utils/build-pagination.util';
 import { fillDto } from 'utils/fill-dto';
@@ -28,6 +37,12 @@ export class RequestService {
       name: r.name,
       phone: r.phone,
       email: r.email,
+      preferredContact: r.preferredContact,
+      quantity: r.quantity,
+      quantityUnit: r.quantityUnit,
+      sourcePage: r.sourcePage,
+      sourceForm: r.sourceForm,
+      metrikaClientId: r.metrikaClientId,
       comment: r.comment,
       policyAccepted: r.policyAccepted,
       requestFilePath: r.requestFilePath,
@@ -163,6 +178,41 @@ export class RequestService {
     requestFile?: Express.Multer.File,
     partnerMapFile?: Express.Multer.File,
   ): Promise<RequestRdo> {
+    if (
+      (!dto.phone && !dto.email) ||
+      (dto.preferredContact === 'Email' && !dto.email) ||
+      (dto.preferredContact && dto.preferredContact !== 'Email' && !dto.phone)
+    ) {
+      throw new BadRequestException(
+        'Укажите контакт для выбранного способа связи',
+      );
+    }
+    if (
+      (dto.quantity != null) !== !!dto.quantityUnit ||
+      (dto.quantityUnit === 'шт.' && !Number.isInteger(dto.quantity))
+    ) {
+      throw new BadRequestException('Проверьте количество и единицу измерения');
+    }
+
+    const key = dto.idempotencyKey;
+    const hash = key
+      ? submissionHash(dto, requestFile, partnerMapFile)
+      : undefined;
+    const findPrevious = async () => {
+      if (!key) return;
+      const previous = await this.prisma.request.findUnique({
+        where: { idempotencyKey: key },
+        include: { service: true, product: true },
+      });
+      if (previous)
+        return fillDto(
+          RequestRdo,
+          this.mapRequestToDto(sameSubmission(previous, hash)),
+        );
+    };
+    const previous = await findPrevious();
+    if (previous) return previous;
+
     if (dto.serviceId) {
       const service = await this.prisma.service.findUnique({
         where: { id: dto.serviceId },
@@ -186,31 +236,53 @@ export class RequestService {
     let requestFilePath: string | undefined;
     let partnerMapPath: string | undefined;
 
-    if (requestFile) {
-      requestFilePath = await this.fileService.saveFile(requestFile);
-    }
+    let request: RequestWithRelations;
+    try {
+      if (requestFile) {
+        requestFilePath = await this.fileService.saveFile(requestFile);
+      }
 
-    if (partnerMapFile) {
-      partnerMapPath = await this.fileService.saveFile(partnerMapFile);
-    }
+      if (partnerMapFile) {
+        partnerMapPath = await this.fileService.saveFile(partnerMapFile);
+      }
 
-    const request = await this.prisma.request.create({
-      data: {
-        name: dto.name,
-        phone: dto.phone,
-        email: dto.email,
-        comment: dto.comment,
-        policyAccepted: dto.policyAccepted,
-        requestFilePath,
-        partnerMapPath,
-        serviceId: dto.serviceId,
-        productId: dto.productId,
-      },
-      include: {
-        service: true,
-        product: true,
-      },
-    });
+      request = await this.prisma.request.create({
+        data: {
+          idempotencyKey: key,
+          submissionHash: hash,
+          name: dto.name,
+          phone: dto.phone,
+          email: dto.email,
+          preferredContact: dto.preferredContact,
+          quantity: dto.quantity,
+          quantityUnit: dto.quantityUnit,
+          sourcePage: dto.sourcePage,
+          sourceForm: dto.sourceForm,
+          metrikaClientId: dto.metrikaClientId,
+          comment: dto.comment,
+          policyAccepted: dto.policyAccepted,
+          requestFilePath,
+          partnerMapPath,
+          serviceId: dto.serviceId,
+          productId: dto.productId,
+        },
+        include: {
+          service: true,
+          product: true,
+        },
+      });
+    } catch (error) {
+      const paths = [requestFilePath, partnerMapPath].filter(
+        (path): path is string => !!path,
+      );
+      if (paths.length) await this.fileService.deleteFiles(paths);
+      // Concurrent retries race at the unique index. Only the winner sends mail.
+      if (key && uniqueConflict(error)) {
+        const winner = await findPrevious();
+        if (winner) return winner;
+      }
+      throw error;
+    }
 
     // Письмо уходит в фоне, файлы клиента — вложениями как он их назвал.
     void this.notify.requestCreated(

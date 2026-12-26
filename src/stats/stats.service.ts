@@ -55,6 +55,8 @@ export class StatsService {
       id: r.id,
       name: r.name,
       phone: r.phone,
+      email: r.email,
+      sourceForm: r.sourceForm,
       serviceTitle: r.service?.title,
       createdAt: r.createdAt,
     };
