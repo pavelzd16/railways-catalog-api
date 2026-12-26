@@ -173,8 +173,16 @@ model NormDocument {
 
 model Request {
   id              String  @id @default(cuid())
-  name            String
-  phone           String
+  idempotencyKey  String? @unique
+  submissionHash  String?
+  preferredContact String?
+  quantity        Float?
+  quantityUnit    String?
+  sourcePage      String?
+  sourceForm      String?
+  metrikaClientId String?
+  name            String?
+  phone           String?
   email           String?
   comment         String?
   policyAccepted  Boolean @default(false)
@@ -194,6 +202,8 @@ model Request {
 model Order {
   id          String @id @default(cuid())
   orderNumber String @unique
+  idempotencyKey String? @unique
+  submissionHash String?
 
   name           String
   phone          String

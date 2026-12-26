@@ -1,5 +1,6 @@
 import {
   IsString,
+  IsUUID,
   IsOptional,
   IsEmail,
   IsBoolean,
@@ -14,6 +15,10 @@ import { PolicyAcceptedTransform } from '../../common/policy-accepted.transform'
 import { parseJsonFormArrayOf } from 'src/common/json-form-field';
 
 export class CreateOrderDto {
+  @IsOptional()
+  @IsUUID('4')
+  idempotencyKey?: string;
+
   @IsString()
   name!: string;
 

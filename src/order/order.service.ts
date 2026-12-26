@@ -1,4 +1,9 @@
 import {
+  sameSubmission,
+  submissionHash,
+  uniqueConflict,
+} from '../common/submission';
+import {
   Injectable,
   NotFoundException,
   BadRequestException,
@@ -139,6 +144,23 @@ export class OrderService {
   }
 
   async create(dto: CreateOrderDto): Promise<OrderRdo> {
+    const key = dto.idempotencyKey;
+    const hash = key ? submissionHash(dto) : undefined;
+    const findPrevious = async () => {
+      if (!key) return;
+      const previous = await this.prisma.order.findUnique({
+        where: { idempotencyKey: key },
+        include: { items: true },
+      });
+      if (previous)
+        return fillDto(
+          OrderRdo,
+          this.mapOrderToDto(sameSubmission(previous, hash)),
+        );
+    };
+    const previous = await findPrevious();
+    if (previous) return previous;
+
     if (!dto.items || dto.items.length === 0) {
       throw new BadRequestException('Корзина пуста');
     }
@@ -192,23 +214,35 @@ export class OrderService {
 
     const orderNumber = await this.generateOrderNumber();
 
-    const order = await this.prisma.order.create({
-      data: {
-        orderNumber,
-        name: dto.name,
-        phone: dto.phone,
-        email: dto.email,
-        address: dto.address,
-        comment: dto.comment,
-        policyAccepted: dto.policyAccepted,
-        status: 'PENDING',
-        totalAmount,
-        items: {
-          create: itemsData,
+    let order: OrderWithItems;
+    try {
+      order = await this.prisma.order.create({
+        data: {
+          idempotencyKey: key,
+          submissionHash: hash,
+          orderNumber,
+          name: dto.name,
+          phone: dto.phone,
+          email: dto.email,
+          address: dto.address,
+          comment: dto.comment,
+          policyAccepted: dto.policyAccepted,
+          status: 'PENDING',
+          totalAmount,
+          items: {
+            create: itemsData,
+          },
         },
-      },
-      include: { items: true },
-    });
+        include: { items: true },
+      });
+    } catch (error) {
+      // Concurrent retries race at the unique index. Only the winner sends mail.
+      if (key && uniqueConflict(error)) {
+        const winner = await findPrevious();
+        if (winner) return winner;
+      }
+      throw error;
+    }
 
     // Письмо уходит в фоне: клиент не ждёт почтовый сервер.
     void this.notify.orderCreated(order);

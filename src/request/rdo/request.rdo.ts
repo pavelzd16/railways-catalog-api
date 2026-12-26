@@ -7,10 +7,28 @@ export class RequestRdo {
   id!: string;
 
   @Expose()
-  name!: string;
+  name?: string;
 
   @Expose()
-  phone!: string;
+  phone?: string;
+
+  @Expose()
+  preferredContact?: string;
+
+  @Expose()
+  quantity?: number;
+
+  @Expose()
+  quantityUnit?: string;
+
+  @Expose()
+  sourcePage?: string;
+
+  @Expose()
+  sourceForm?: string;
+
+  @Expose()
+  metrikaClientId?: string;
 
   @Expose()
   email?: string;
